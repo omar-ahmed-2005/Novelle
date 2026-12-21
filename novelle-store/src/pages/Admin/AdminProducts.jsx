@@ -1,0 +1,1012 @@
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  getIdToken,
+  getIdTokenResult,
+  onAuthStateChanged,
+  signOut,
+} from "firebase/auth";
+
+import {
+  Plus,
+  Search,
+  RefreshCw,
+  Package,
+  Edit,
+  Eye,
+  EyeOff,
+  X,
+  Save,
+  ArrowLeft,
+} from "lucide-react";
+
+import { auth } from "../../firebase/firebase";
+
+const API_URL = "http://localhost:5000/api/products";
+
+const initialForm = {
+  name: "",
+  nameAr: "",
+  price: "",
+  category: "",
+  description: "",
+  descriptionAr: "",
+  stock: "0",
+  discount: "0",
+  image: "",
+};
+
+export default function AdminProducts() {
+  const navigate = useNavigate();
+
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const [search, setSearch] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [form, setForm] = useState(initialForm);
+
+  // Get Admin Token
+  const getAdminToken = async () => {
+    const user = auth.currentUser;
+
+    if (!user) {
+      navigate("/admin/login", {
+        state: { from: "/admin/products" },
+        replace: true,
+      });
+
+      return null;
+    }
+
+    const tokenResult = await getIdTokenResult(user, true);
+
+    if (tokenResult.claims.admin !== true) {
+      await signOut(auth);
+
+      navigate("/admin/login", {
+        state: { from: "/admin/products" },
+        replace: true,
+      });
+
+      return null;
+    }
+
+    return getIdToken(user);
+  };
+
+  // Fetch Products
+  const fetchProducts = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const token = await getAdminToken();
+
+      if (!token) return;
+
+      const response = await fetch(`${API_URL}/admin/all`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to load products.");
+      }
+
+      setProducts(data.products || []);
+    } catch (err) {
+      console.error("Fetch Products Error:", err);
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Wait for Firebase Auth before fetching products
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        setLoading(false);
+
+        navigate("/admin/login", {
+          state: { from: "/admin/products" },
+          replace: true,
+        });
+
+        return;
+      }
+
+      try {
+        const tokenResult = await getIdTokenResult(user, true);
+
+        if (tokenResult.claims.admin !== true) {
+          await signOut(auth);
+
+          navigate("/admin/login", {
+            state: { from: "/admin/products" },
+            replace: true,
+          });
+
+          setLoading(false);
+          return;
+        }
+
+        await fetchProducts();
+      } catch (err) {
+        console.error("Authentication Error:", err);
+        setError("Authentication failed. Please login again.");
+        setLoading(false);
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Handle Form Changes
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+  };
+
+  // Open Add Product Form
+  const openAddForm = () => {
+    setEditingProduct(null);
+    setForm(initialForm);
+    setError("");
+    setSuccess("");
+    setShowForm(true);
+  };
+
+  // Open Edit Product Form
+  const openEditForm = (product) => {
+    setEditingProduct(product);
+
+    setForm({
+      name: product.name || "",
+      nameAr: product.nameAr || "",
+      price: String(product.price ?? ""),
+      category: product.category || "",
+      description: product.description || "",
+      descriptionAr: product.descriptionAr || "",
+      stock: String(product.stock ?? 0),
+      discount: String(product.discount ?? 0),
+      image: product.image || "",
+    });
+
+    setError("");
+    setSuccess("");
+    setShowForm(true);
+  };
+
+  // Add or Update Product
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    try {
+      setSaving(true);
+      setError("");
+      setSuccess("");
+
+      const token = await getAdminToken();
+
+      if (!token) return;
+
+      const productData = {
+        name: form.name.trim(),
+        nameAr: form.nameAr.trim(),
+        price: Number(form.price),
+        category: form.category.trim(),
+        description: form.description.trim(),
+        descriptionAr: form.descriptionAr.trim(),
+        stock: Number(form.stock),
+        discount: Number(form.discount),
+        image: form.image.trim(),
+      };
+
+      const isEditing = Boolean(editingProduct);
+
+      const url = isEditing
+        ? `${API_URL}/${editingProduct.productCode}`
+        : API_URL;
+
+      const response = await fetch(url, {
+        method: isEditing ? "PATCH" : "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(productData),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to save product.");
+      }
+
+      setSuccess(
+        isEditing
+          ? "Product updated successfully!"
+          : `Product created successfully! ID: ${data.product.productCode}`
+      );
+
+      setShowForm(false);
+      setForm(initialForm);
+      setEditingProduct(null);
+
+      await fetchProducts();
+    } catch (err) {
+      console.error("Save Product Error:", err);
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Hide or Activate Product
+  const toggleProductStatus = async (product) => {
+    const action = product.active ? "hide" : "activate";
+
+    if (!window.confirm(`Are you sure you want to ${action} this product?`)) {
+      return;
+    }
+
+    try {
+      setError("");
+      setSuccess("");
+
+      const token = await getAdminToken();
+
+      if (!token) return;
+
+      const response = await fetch(
+        `${API_URL}/${product.productCode}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            active: !product.active,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to update product.");
+      }
+
+      setSuccess(
+        product.active
+          ? "Product hidden successfully."
+          : "Product activated successfully."
+      );
+
+      await fetchProducts();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // Search Products
+  const filteredProducts = products.filter((product) => {
+    const value = search.toLowerCase();
+
+    return (
+      product.name?.toLowerCase().includes(value) ||
+      product.nameAr?.toLowerCase().includes(value) ||
+      product.productCode?.toLowerCase().includes(value)
+    );
+  });
+
+  // Format Price
+  const formatPrice = (price) =>
+    `${Number(price || 0).toLocaleString("en-EG")} EGP`;
+
+  return (
+    <div className="admin-products-page">
+      <style>{`
+        .admin-products-page {
+          min-height: 100vh;
+          background: #202020;
+          color: #f7f5f2;
+          padding: 35px 5%;
+          font-family: Arial, sans-serif;
+        }
+
+        .products-container {
+          max-width: 1400px;
+          margin: auto;
+        }
+
+        .products-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 20px;
+          margin-bottom: 30px;
+          flex-wrap: wrap;
+        }
+
+        .products-header h1 {
+          font-size: 27px;
+          margin: 0 0 8px;
+        }
+
+        .products-header p {
+          color: #aaa;
+          margin: 0;
+          font-size: 14px;
+        }
+
+        .products-actions {
+          display: flex;
+          gap: 10px;
+        }
+
+        .products-btn {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          padding: 11px 17px;
+          border-radius: 8px;
+          border: 1px solid #505050;
+          background: #303030;
+          color: white;
+          cursor: pointer;
+          font-size: 13px;
+        }
+
+        .products-btn-primary {
+          background: #641e2b;
+          border-color: #641e2b;
+        }
+
+        .products-btn:hover {
+          background: #8b2635;
+        }
+
+        .products-btn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+
+        .products-summary {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 15px;
+          margin-bottom: 25px;
+        }
+
+        .products-summary-card {
+          padding: 22px;
+          border: 1px solid #414141;
+          background: #292929;
+          border-radius: 11px;
+        }
+
+        .products-summary-card span {
+          display: block;
+          color: #aaa;
+          font-size: 13px;
+          margin-bottom: 12px;
+        }
+
+        .products-summary-card strong {
+          font-size: 25px;
+        }
+
+        .products-toolbar {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 18px;
+          background: #292929;
+          border: 1px solid #414141;
+          border-radius: 11px 11px 0 0;
+        }
+
+        .products-search {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          background: #202020;
+          border: 1px solid #505050;
+          border-radius: 8px;
+          padding: 0 13px;
+          height: 43px;
+          flex: 1;
+          color: #aaa;
+        }
+
+        .products-search input {
+          background: transparent;
+          border: none;
+          outline: none;
+          color: white;
+          width: 100%;
+        }
+
+        .products-table-wrapper {
+          overflow-x: auto;
+          background: #292929;
+          border: 1px solid #414141;
+          border-top: none;
+          border-radius: 0 0 11px 11px;
+        }
+
+        .products-table {
+          width: 100%;
+          border-collapse: collapse;
+          min-width: 900px;
+        }
+
+        .products-table th,
+        .products-table td {
+          padding: 16px 18px;
+          text-align: left;
+          border-bottom: 1px solid #414141;
+          font-size: 13px;
+        }
+
+        .products-table th {
+          color: #aaa;
+          font-weight: 500;
+          background: #252525;
+        }
+
+        .product-code {
+          color: #c17b88;
+          font-weight: bold;
+        }
+
+        .product-name {
+          font-weight: bold;
+          margin-bottom: 5px;
+        }
+
+        .product-arabic {
+          color: #aaa;
+          font-size: 12px;
+        }
+
+        .product-status {
+          padding: 6px 10px;
+          border-radius: 20px;
+          font-size: 11px;
+          font-weight: bold;
+        }
+
+        .product-active {
+          background: rgba(76,175,128,.12);
+          color: #4caf80;
+        }
+
+        .product-inactive {
+          background: rgba(228,91,91,.12);
+          color: #e45b5b;
+        }
+
+        .product-actions {
+          display: flex;
+          gap: 8px;
+        }
+
+        .product-icon-btn {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          width: 34px;
+          height: 34px;
+          border-radius: 7px;
+          border: 1px solid #505050;
+          background: #333;
+          color: white;
+          cursor: pointer;
+        }
+
+        .product-icon-btn:hover {
+          background: #641e2b;
+        }
+
+        .products-message {
+          padding: 13px;
+          margin-bottom: 15px;
+          border-radius: 8px;
+          font-size: 13px;
+        }
+
+        .products-error {
+          background: rgba(220,50,50,.12);
+          color: #ff8585;
+        }
+
+        .products-success {
+          background: rgba(76,175,128,.12);
+          color: #70d6a1;
+        }
+
+        .products-empty {
+          text-align: center;
+          padding: 55px;
+          color: #aaa;
+        }
+
+        .product-modal-overlay {
+          position: fixed;
+          inset: 0;
+          z-index: 1000;
+          background: rgba(0,0,0,.8);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+        }
+
+        .product-modal {
+          width: 100%;
+          max-width: 650px;
+          max-height: 90vh;
+          overflow-y: auto;
+          background: #292929;
+          border: 1px solid #505050;
+          border-radius: 14px;
+          padding: 25px;
+        }
+
+        .product-modal-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 25px;
+        }
+
+        .product-modal-header h2 {
+          margin: 0;
+          font-size: 21px;
+        }
+
+        .product-modal-close {
+          background: transparent;
+          border: none;
+          color: white;
+          cursor: pointer;
+        }
+
+        .product-form-grid {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 17px;
+        }
+
+        .product-form-group {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .product-form-group.full {
+          grid-column: 1 / -1;
+        }
+
+        .product-form-group label {
+          color: #ccc;
+          font-size: 13px;
+        }
+
+        .product-form-group input,
+        .product-form-group textarea,
+        .product-form-group select {
+          width: 100%;
+          background: #202020;
+          color: white;
+          border: 1px solid #505050;
+          border-radius: 7px;
+          padding: 12px;
+          outline: none;
+          font-size: 13px;
+        }
+
+        .product-form-group textarea {
+          min-height: 85px;
+          resize: vertical;
+        }
+
+        .product-form-group input:focus,
+        .product-form-group textarea:focus,
+        .product-form-group select:focus {
+          border-color: #8b2635;
+        }
+
+        .product-form-footer {
+          display: flex;
+          justify-content: flex-end;
+          gap: 10px;
+          margin-top: 25px;
+        }
+
+        @media(max-width: 650px) {
+          .products-summary {
+            grid-template-columns: 1fr;
+          }
+
+          .product-form-grid {
+            grid-template-columns: 1fr;
+          }
+
+          .product-form-group.full {
+            grid-column: auto;
+          }
+
+          .products-header {
+            align-items: flex-start;
+          }
+
+          .products-actions {
+            flex-wrap: wrap;
+          }
+        }
+      `}</style>
+
+      <div className="products-container">
+        <div className="products-header">
+          <div>
+            <h1>Products Management</h1>
+            <p>Manage your NOVELLE store catalog.</p>
+          </div>
+
+          <div className="products-actions">
+            <button
+              className="products-btn"
+              onClick={() => navigate("/admin/dashboard")}
+            >
+              <ArrowLeft size={16} />
+              Dashboard
+            </button>
+
+            <button
+              className="products-btn"
+              onClick={fetchProducts}
+              disabled={loading}
+            >
+              <RefreshCw size={16} />
+              Refresh
+            </button>
+
+            <button
+              className="products-btn products-btn-primary"
+              onClick={openAddForm}
+            >
+              <Plus size={17} />
+              Add Product
+            </button>
+          </div>
+        </div>
+
+        <div className="products-summary">
+          <div className="products-summary-card">
+            <span>Total Products</span>
+            <strong>{products.length}</strong>
+          </div>
+
+          <div className="products-summary-card">
+            <span>Active Products</span>
+            <strong>
+              {products.filter((product) => product.active).length}
+            </strong>
+          </div>
+
+          <div className="products-summary-card">
+            <span>Hidden Products</span>
+            <strong>
+              {products.filter((product) => !product.active).length}
+            </strong>
+          </div>
+        </div>
+
+        {error && (
+          <div className="products-message products-error">
+            {error}
+          </div>
+        )}
+
+        {success && (
+          <div className="products-message products-success">
+            {success}
+          </div>
+        )}
+
+        <div className="products-toolbar">
+          <div className="products-search">
+            <Search size={18} />
+
+            <input
+              type="text"
+              placeholder="Search by name or Product ID..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="products-table-wrapper">
+          {loading ? (
+            <div className="products-empty">
+              <RefreshCw size={25} />
+              <p>Loading products...</p>
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="products-empty">
+              <Package size={35} />
+              <p>No products found.</p>
+            </div>
+          ) : (
+            <table className="products-table">
+              <thead>
+                <tr>
+                  <th>Product ID</th>
+                  <th>Product Name</th>
+                  <th>Category</th>
+                  <th>Price</th>
+                  <th>Discount</th>
+                  <th>Stock</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {filteredProducts.map((product) => (
+                  <tr key={product.productCode}>
+                    <td className="product-code">
+                      {product.productCode}
+                    </td>
+
+                    <td>
+                      <div className="product-name">
+                        {product.name}
+                      </div>
+
+                      <div className="product-arabic">
+                        {product.nameAr}
+                      </div>
+                    </td>
+
+                    <td>{product.category || "Uncategorized"}</td>
+
+                    <td>{formatPrice(product.price)}</td>
+
+                    <td>{product.discount || 0}%</td>
+
+                    <td>{product.stock ?? 0}</td>
+
+                    <td>
+                      <span
+                        className={`product-status ${
+                          product.active
+                            ? "product-active"
+                            : "product-inactive"
+                        }`}
+                      >
+                        {product.active ? "Active" : "Hidden"}
+                      </span>
+                    </td>
+
+                    <td>
+                      <div className="product-actions">
+                        <button
+                          className="product-icon-btn"
+                          title="Edit product"
+                          onClick={() => openEditForm(product)}
+                        >
+                          <Edit size={15} />
+                        </button>
+
+                        <button
+                          className="product-icon-btn"
+                          title={
+                            product.active
+                              ? "Hide product"
+                              : "Activate product"
+                          }
+                          onClick={() => toggleProductStatus(product)}
+                        >
+                          {product.active ? (
+                            <EyeOff size={15} />
+                          ) : (
+                            <Eye size={15} />
+                          )}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      {showForm && (
+        <div
+          className="product-modal-overlay"
+          onClick={() => setShowForm(false)}
+        >
+          <div
+            className="product-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="product-modal-header">
+              <h2>
+                {editingProduct ? "Edit Product" : "Add New Product"}
+              </h2>
+
+              <button
+                className="product-modal-close"
+                onClick={() => setShowForm(false)}
+              >
+                <X size={23} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit}>
+              <div className="product-form-grid">
+                <div className="product-form-group">
+                  <label>Product Name (English)</label>
+                  <input
+                    name="name"
+                    value={form.name}
+                    onChange={handleChange}
+                    required
+                    maxLength={120}
+                  />
+                </div>
+
+                <div className="product-form-group">
+                  <label>Product Name (Arabic)</label>
+                  <input
+                    name="nameAr"
+                    value={form.nameAr}
+                    onChange={handleChange}
+                    required
+                    maxLength={120}
+                  />
+                </div>
+
+                <div className="product-form-group">
+                  <label>Price (EGP)</label>
+                  <input
+                    type="number"
+                    name="price"
+                    value={form.price}
+                    onChange={handleChange}
+                    min="0.01"
+                    step="0.01"
+                    required
+                  />
+                </div>
+
+                <div className="product-form-group">
+                  <label>Category</label>
+                  <select
+                    name="category"
+                    value={form.category}
+                    onChange={handleChange}
+                    required
+                  >
+                    <option value="">Select Category</option>
+                    <option value="Frames">Frames</option>
+                    <option value="Medallions">Medallions</option>
+                    <option value="Mugs">Mugs</option>
+                    <option value="Accessories">Accessories</option>
+                    <option value="Gifts">Gifts</option>
+                  </select>
+                </div>
+
+                <div className="product-form-group">
+                  <label>Stock Quantity</label>
+                  <input
+                    type="number"
+                    name="stock"
+                    value={form.stock}
+                    onChange={handleChange}
+                    min="0"
+                    step="1"
+                    required
+                  />
+                </div>
+
+                <div className="product-form-group">
+                  <label>Discount (%)</label>
+                  <input
+                    type="number"
+                    name="discount"
+                    value={form.discount}
+                    onChange={handleChange}
+                    min="0"
+                    max="100"
+                    step="1"
+                    required
+                  />
+                </div>
+
+                <div className="product-form-group full">
+                  <label>Product Image URL</label>
+                  <input
+                    type="url"
+                    name="image"
+                    value={form.image}
+                    onChange={handleChange}
+                    placeholder="https://example.com/image.jpg"
+                  />
+                </div>
+
+                <div className="product-form-group full">
+                  <label>Description (English)</label>
+                  <textarea
+                    name="description"
+                    value={form.description}
+                    onChange={handleChange}
+                  />
+                </div>
+
+                <div className="product-form-group full">
+                  <label>Description (Arabic)</label>
+                  <textarea
+                    name="descriptionAr"
+                    value={form.descriptionAr}
+                    onChange={handleChange}
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div
+                  className="products-message products-error"
+                  style={{ marginTop: 18 }}
+                >
+                  {error}
+                </div>
+              )}
+
+              <div className="product-form-footer">
+                <button
+                  type="button"
+                  className="products-btn"
+                  onClick={() => setShowForm(false)}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className="products-btn products-btn-primary"
+                  disabled={saving}
+                >
+                  <Save size={16} />
+                  {saving ? "Saving..." : "Save Product"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

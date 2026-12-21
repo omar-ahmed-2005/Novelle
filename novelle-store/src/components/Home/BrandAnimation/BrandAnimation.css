@@ -1,0 +1,72 @@
+.brand-animation {
+  height: 200vh;
+  position: relative;
+  background: var(--background);
+}
+
+.brand-animation-sticky {
+  height: 100vh;
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+
+.brand-animation-logo {
+  position: relative;
+  z-index: 2;
+  text-align: center;
+  direction: ltr !important;
+  unicode-bidi: isolate;
+  transform-origin: center center;
+  white-space: nowrap;
+}
+
+.brand-animation-logo h1 {
+  font-family: "Playfair Display", serif !important;
+  font-size: clamp(65px, 12vw, 150px);
+  font-weight: 600;
+  letter-spacing: 15px;
+  color: var(--text);
+  direction: ltr !important;
+  unicode-bidi: isolate;
+  line-height: 1.2;
+}
+
+.brand-animation-logo span {
+  display: block;
+  margin-top: 15px;
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 11px;
+  letter-spacing: 7px;
+  color: var(--primary);
+  direction: ltr !important;
+  unicode-bidi: isolate;
+}
+
+.brand-animation-glow {
+  position: absolute;
+  width: 450px;
+  height: 450px;
+  border-radius: 50%;
+  background: var(--primary);
+  filter: blur(180px);
+  opacity: 0.12;
+  pointer-events: none;
+}
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+  .brand-animation-logo h1 {
+    font-size: clamp(38px, 10vw, 65px);
+    letter-spacing: 7px;
+  }
+
+  .brand-animation-logo span {
+    font-size: 9px;
+    letter-spacing: 4px;
+  }
+}

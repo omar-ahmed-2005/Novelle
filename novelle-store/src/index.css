@@ -1,0 +1,170 @@
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap');
+
+/* ==============================
+   DARK MODE - DEFAULT THEME
+================================= */
+
+:root {
+  --primary: #8B2635;
+  --primary-light: #A83A4B;
+
+  --background: #181616;
+  --surface: #242020;
+
+  --text: #FFFFFF;
+  --secondary-text: #B9B0B0;
+  --border: #393232;
+
+  --font-main: 'DM Sans', sans-serif;
+  --font-heading: 'Playfair Display', serif;
+
+  color-scheme: dark;
+
+  font-family: var(--font-main);
+  color: var(--text);
+  background: var(--background);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ==============================
+   LIGHT MODE
+================================= */
+
+[data-theme="light"] {
+  --primary: #641E2B;
+  --primary-light: #8B2635;
+
+  --background: #F7F5F2;
+  --surface: #FFFFFF;
+
+  --text: #202020;
+  --secondary-text: #777777;
+  --border: #E5E1DE;
+
+  color-scheme: light;
+}
+
+/* ==============================
+   GLOBAL RESET
+================================= */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* ==============================
+   HTML & BODY
+================================= */
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+
+  background: var(--background);
+  color: var(--text);
+
+  font-family: var(--font-main);
+
+  transition:
+    background 0.3s ease,
+    color 0.3s ease;
+}
+
+#root {
+  min-height: 100vh;
+  width: 100%;
+}
+
+/* ==============================
+   HEADINGS
+================================= */
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-heading);
+}
+
+/* ==============================
+   ARABIC TYPOGRAPHY
+================================= */
+
+html[lang="ar"] body {
+  font-family: 'Cairo', sans-serif;
+}
+
+html[lang="ar"] h1,
+html[lang="ar"] h2,
+html[lang="ar"] h3,
+html[lang="ar"] h4 {
+  font-family: 'Cairo', sans-serif;
+  font-weight: 700;
+}
+
+html[lang="ar"] button,
+html[lang="ar"] input,
+html[lang="ar"] textarea {
+  font-family: 'Cairo', sans-serif;
+}
+
+/* ==============================
+   BUTTONS & INPUTS
+================================= */
+
+button,
+input,
+textarea {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* ==============================
+   LINKS
+================================= */
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+/* ==============================
+   IMAGES
+================================= */
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+/* ==============================
+   CONTAINER
+================================= */
+
+.container {
+  width: 90%;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+/* ==============================
+   SELECTION
+================================= */
+
+::selection {
+  background: var(--primary);
+  color: #FFFFFF;
+}

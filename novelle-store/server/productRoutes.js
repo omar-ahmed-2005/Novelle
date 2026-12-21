@@ -1,0 +1,339 @@
+const express = require("express");
+const router = express.Router();
+
+const { db } = require("./firebaseAdmin");
+const verifyAdmin = require("./middleware/adminAuth");
+
+const productsRef = db.collection("products");
+
+// GET ALL ACTIVE PRODUCTS - PUBLIC
+router.get("/", async (req, res) => {
+  try {
+    const snapshot = await productsRef
+      .where("active", "==", true)
+      .get();
+
+    const products = snapshot.docs.map((doc) => ({
+      ...doc.data(),
+      productCode: doc.id,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      count: products.length,
+      products,
+    });
+  } catch (error) {
+    console.error("Get Products Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve products",
+    });
+  }
+});
+
+// GET ALL PRODUCTS FOR ADMIN
+router.get("/admin/all", verifyAdmin, async (req, res) => {
+  try {
+    const snapshot = await productsRef.get();
+
+    const products = snapshot.docs.map((doc) => ({
+      ...doc.data(),
+      productCode: doc.id,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      count: products.length,
+      products,
+    });
+  } catch (error) {
+    console.error("Get Admin Products Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve products",
+    });
+  }
+});
+
+// ADD NEW PRODUCT - ADMIN
+router.post("/", verifyAdmin, async (req, res) => {
+  try {
+    const {
+      name,
+      nameAr,
+      category,
+      price,
+      discount,
+      stock,
+      image,
+      description,
+      descriptionAr,
+      active,
+    } = req.body;
+
+    if (!name || !category || price === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: "Name, category and price are required",
+      });
+    }
+
+    const numericPrice = Number(price);
+    const numericDiscount = Number(discount || 0);
+    const numericStock = Number(stock || 0);
+
+    if (
+      !Number.isFinite(numericPrice) ||
+      numericPrice < 0 ||
+      !Number.isFinite(numericDiscount) ||
+      numericDiscount < 0 ||
+      numericDiscount > 100 ||
+      !Number.isFinite(numericStock) ||
+      numericStock < 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid price, discount or stock value",
+      });
+    }
+
+    const counterRef = db.collection("counters").doc("products");
+
+    const product = await db.runTransaction(async (transaction) => {
+      const counterDoc = await transaction.get(counterRef);
+
+      let lastId = 8;
+
+      if (counterDoc.exists) {
+        lastId = counterDoc.data().lastId || 8;
+      }
+
+      const newId = lastId + 1;
+      const productCode = `NVL-${String(newId).padStart(4, "0")}`;
+
+      const newProduct = {
+        name,
+        nameAr: nameAr || "",
+        category,
+        price: numericPrice,
+        discount: numericDiscount,
+        stock: numericStock,
+        image: image || "",
+        description: description || "",
+        descriptionAr: descriptionAr || "",
+        active: active !== undefined ? Boolean(active) : true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const productRef = productsRef.doc(productCode);
+
+      transaction.set(productRef, newProduct);
+
+      transaction.set(counterRef, {
+        lastId: newId,
+      });
+
+      return {
+        ...newProduct,
+        productCode,
+      };
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Product added successfully",
+      product,
+    });
+  } catch (error) {
+    console.error("Add Product Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to add product",
+    });
+  }
+});
+
+// GET SINGLE PRODUCT - PUBLIC
+router.get("/:productCode", async (req, res) => {
+  try {
+    const { productCode } = req.params;
+
+    const productDoc = await productsRef.doc(productCode).get();
+
+    if (!productDoc.exists) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    const product = {
+      ...productDoc.data(),
+      productCode: productDoc.id,
+    };
+
+    if (!product.active) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      product,
+    });
+  } catch (error) {
+    console.error("Get Single Product Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to retrieve product",
+    });
+  }
+});
+
+// UPDATE PRODUCT - ADMIN
+router.patch("/:productCode", verifyAdmin, async (req, res) => {
+  try {
+    const { productCode } = req.params;
+
+    const allowedFields = [
+      "name",
+      "nameAr",
+      "category",
+      "price",
+      "discount",
+      "stock",
+      "image",
+      "description",
+      "descriptionAr",
+      "active",
+    ];
+
+    const updates = {};
+
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        updates[field] = req.body[field];
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid fields provided for update",
+      });
+    }
+
+    if (updates.price !== undefined) {
+      updates.price = Number(updates.price);
+
+      if (!Number.isFinite(updates.price) || updates.price < 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid price",
+        });
+      }
+    }
+
+    if (updates.discount !== undefined) {
+      updates.discount = Number(updates.discount);
+
+      if (
+        !Number.isFinite(updates.discount) ||
+        updates.discount < 0 ||
+        updates.discount > 100
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Discount must be between 0 and 100",
+        });
+      }
+    }
+
+    if (updates.stock !== undefined) {
+      updates.stock = Number(updates.stock);
+
+      if (!Number.isFinite(updates.stock) || updates.stock < 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid stock",
+        });
+      }
+    }
+
+    updates.updatedAt = new Date().toISOString();
+
+    const productRef = productsRef.doc(productCode);
+    const productDoc = await productRef.get();
+
+    if (!productDoc.exists) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    await productRef.update(updates);
+
+    const updatedDoc = await productRef.get();
+
+    return res.status(200).json({
+      success: true,
+      message: "Product updated successfully",
+      product: {
+        ...updatedDoc.data(),
+        productCode: updatedDoc.id,
+      },
+    });
+  } catch (error) {
+    console.error("Update Product Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update product",
+    });
+  }
+});
+
+// DELETE PRODUCT - ADMIN (SOFT DELETE)
+router.delete("/:productCode", verifyAdmin, async (req, res) => {
+  try {
+    const { productCode } = req.params;
+
+    const productRef = productsRef.doc(productCode);
+    const productDoc = await productRef.get();
+
+    if (!productDoc.exists) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    await productRef.update({
+      active: false,
+      updatedAt: new Date().toISOString(),
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Product deactivated successfully",
+    });
+  } catch (error) {
+    console.error("Delete Product Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to delete product",
+    });
+  }
+});
+
+module.exports = router;

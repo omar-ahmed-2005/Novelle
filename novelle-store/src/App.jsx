@@ -1,0 +1,89 @@
+import { useEffect } from "react";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  useLocation,
+} from "react-router-dom";
+
+import { CartProvider } from "./context/CartContext";
+
+import Layout from "./components/Layout/Layout";
+
+import Home from "./pages/Home/Home";
+import About from "./pages/About/About";
+import Shop from "./pages/Shop/Shop";
+import ProductDetails from "./pages/ProductDetails/ProductDetails";
+import Cart from "./pages/Cart/Cart";
+import Checkout from "./pages/Checkout/Checkout";
+
+import AdminLogin from "./pages/Admin/AdminLogin";
+import AdminDashboard from "./pages/Admin/AdminDashboard";
+import AdminProducts from "./pages/Admin/AdminProducts";
+import AdminCoupons from "./pages/Admin/AdminCoupons";
+
+// SCROLL TO TOP
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo({
+      top: 0,
+      left: 0,
+      behavior: "instant",
+    });
+  }, [pathname]);
+
+  return null;
+}
+
+function App() {
+  return (
+    <CartProvider>
+      <BrowserRouter>
+        <ScrollToTop />
+
+        <Routes>
+          {/* STORE ROUTES */}
+          <Route element={<Layout />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/shop" element={<Shop />} />
+            <Route path="/products" element={<Shop />} />
+
+            <Route
+              path="/products/:id"
+              element={<ProductDetails />}
+            />
+
+            <Route path="/cart" element={<Cart />} />
+            <Route path="/checkout" element={<Checkout />} />
+          </Route>
+
+          {/* ADMIN ROUTES */}
+          <Route
+            path="/admin/login"
+            element={<AdminLogin />}
+          />
+
+          <Route
+            path="/admin/dashboard"
+            element={<AdminDashboard />}
+          />
+
+          <Route
+            path="/admin/products"
+            element={<AdminProducts />}
+          />
+
+          <Route
+            path="/admin/coupons"
+            element={<AdminCoupons />}
+          />
+        </Routes>
+      </BrowserRouter>
+    </CartProvider>
+  );
+}
+
+export default App;
