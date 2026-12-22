@@ -91,6 +91,23 @@ function Checkout() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderError, setOrderError] = useState("");
 
+  // مفتاح عدم تكرار الطلب: بيتولد مرة واحدة لجلسة الشراء دي
+  // وبيتعاد استخدامه لو العميل داس مرتين أو الشبكة قطعت وحاول تاني،
+  // فالسيرفر بيرجع نفس الطلب بدل ما يعمل طلب مكرر.
+  const [idempotencyKey, setIdempotencyKey] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem("novelle-checkout-key");
+      if (saved) return saved;
+      const key =
+        window.crypto?.randomUUID?.() ||
+        `chk-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      sessionStorage.setItem("novelle-checkout-key", key);
+      return key;
+    } catch {
+      return `chk-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+    }
+  });
+
   // =========================
   // FETCH SHIPPING ZONES
   // =========================
@@ -347,6 +364,8 @@ NOVELLE
         notes: formData.notes.trim(),
 
         couponCode: appliedCoupon?.code || null,
+
+        idempotencyKey,
       };
 
       // SEND ORDER
@@ -355,6 +374,7 @@ NOVELLE
 
         headers: {
           "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
         },
 
         body: JSON.stringify(orderData),
@@ -377,6 +397,17 @@ NOVELLE
 
       // CLEAR CART AFTER SUCCESS
       clearCart();
+
+      // الطلب الجاي لازم يكون بمفتاح جديد
+      try {
+        sessionStorage.removeItem("novelle-checkout-key");
+      } catch {
+        // تجاهل
+      }
+      setIdempotencyKey(
+        window.crypto?.randomUUID?.() ||
+          `chk-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+      );
 
       // OPEN WHATSAPP
       if (whatsappWindow && !whatsappWindow.closed) {

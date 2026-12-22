@@ -324,6 +324,10 @@ function Cart() {
                             item.quantity + 1
                           )
                         }
+                        disabled={
+                          Number.isFinite(Number(item.stock)) &&
+                          item.quantity >= Math.floor(Number(item.stock))
+                        }
                         aria-label="Increase quantity"
                       >
                         <Plus size={14} />

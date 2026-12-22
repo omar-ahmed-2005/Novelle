@@ -129,9 +129,14 @@ function ProductDetails() {
 
   const discount = Number(product.discount || 0);
 
+  // STOCK
+  const stock = Number(product.stock ?? 0);
+  const outOfStock = !Number.isFinite(stock) || stock < 1;
+  const maxQuantity = outOfStock ? 1 : Math.floor(stock);
+
   // QUANTITY
   const increaseQuantity = () => {
-    setQuantity((prev) => prev + 1);
+    setQuantity((prev) => Math.min(prev + 1, maxQuantity));
   };
 
   const decreaseQuantity = () => {
@@ -260,7 +265,17 @@ function ProductDetails() {
             <Check size={17} />
 
             <span>
-              {isArabic ? "متاح للطلب" : "Available"}
+              {outOfStock
+                ? isArabic
+                  ? "خلص من المخزون"
+                  : "Out of stock"
+                : stock <= 5
+                  ? isArabic
+                    ? `متاح للطلب — فاضل ${Math.floor(stock)} بس`
+                    : `Available — only ${Math.floor(stock)} left`
+                  : isArabic
+                    ? "متاح للطلب"
+                    : "Available"}
             </span>
           </div>
 
@@ -288,6 +303,7 @@ function ProductDetails() {
               <button
                 type="button"
                 onClick={increaseQuantity}
+                disabled={outOfStock || quantity >= maxQuantity}
                 aria-label="Increase quantity"
               >
                 <Plus size={15} />
@@ -302,11 +318,18 @@ function ProductDetails() {
           <button
             className="add-to-cart-button"
             onClick={handleAddToCart}
+            disabled={outOfStock}
           >
             <ShoppingBag size={19} />
 
             <span>
-              {isArabic ? "أضف إلى السلة" : "ADD TO CART"}
+              {outOfStock
+                ? isArabic
+                  ? "خلص من المخزون"
+                  : "OUT OF STOCK"
+                : isArabic
+                  ? "أضف إلى السلة"
+                  : "ADD TO CART"}
             </span>
           </button>
 

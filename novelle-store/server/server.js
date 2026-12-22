@@ -12,6 +12,10 @@ const shippingRouter = require("./shippingRoutes");
 
 const app = express();
 
+// Render بيشتغل ورا proxy، فده بيخلي req.ip هو IP العميل الحقيقي
+// (مهم للـ rate limiting على إنشاء الطلبات)
+app.set("trust proxy", 1);
+
 // =========================
 // CORS
 // =========================

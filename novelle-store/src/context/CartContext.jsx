@@ -79,6 +79,13 @@ export function CartProvider({ children }) {
 
     if (!productId || quantity < 1) return;
 
+    // ما نزودش عن المخزون المتاح لو معروف
+    const stock = Number(product.stock);
+    const maxQuantity =
+      Number.isFinite(stock) && stock >= 0 ? Math.floor(stock) : Infinity;
+
+    if (maxQuantity < 1) return;
+
     setCartItems((prev) => {
       const existingProduct = prev.find(
         (item) => (item.id || item.productCode) === productId
@@ -89,7 +96,11 @@ export function CartProvider({ children }) {
           (item.id || item.productCode) === productId
             ? {
                 ...item,
-                quantity: item.quantity + quantity,
+                stock: product.stock ?? item.stock,
+                quantity: Math.min(
+                  item.quantity + quantity,
+                  maxQuantity
+                ),
               }
             : item
         );
@@ -100,7 +111,7 @@ export function CartProvider({ children }) {
         {
           ...product,
           id: productId,
-          quantity,
+          quantity: Math.min(quantity, maxQuantity),
         },
       ];
     });
@@ -128,11 +139,15 @@ export function CartProvider({ children }) {
     }
 
     setCartItems((prev) =>
-      prev.map((item) =>
-        (item.id || item.productCode) === productId
-          ? { ...item, quantity: newQuantity }
-          : item
-      )
+      prev.map((item) => {
+        if ((item.id || item.productCode) !== productId) return item;
+        const stock = Number(item.stock);
+        const capped =
+          Number.isFinite(stock) && stock >= 1
+            ? Math.min(newQuantity, Math.floor(stock))
+            : newQuantity;
+        return { ...item, quantity: capped };
+      })
     );
 
     removeCoupon();

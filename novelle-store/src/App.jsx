@@ -17,6 +17,14 @@ import ProductDetails from "./pages/ProductDetails/ProductDetails";
 import Cart from "./pages/Cart/Cart";
 import Checkout from "./pages/Checkout/Checkout";
 import NotFound from "./pages/NotFound/NotFound";
+import {
+  Contact,
+  Shipping,
+  Returns,
+  Faq,
+  TrackOrder,
+} from "./pages/Info/InfoPages";
+import ProtectedAdminRoute from "./components/Admin/ProtectedAdminRoute";
 
 import AdminLogin from "./pages/Admin/AdminLogin";
 import AdminDashboard from "./pages/Admin/AdminDashboard";
@@ -62,7 +70,14 @@ function App() {
             <Route path="/cart" element={<Cart />} />
             <Route path="/checkout" element={<Checkout />} />
 
-            {/* أي لينك مش موجود (زي /contact و/shipping) بدل صفحة بيضاء */}
+            {/* صفحات المعلومات */}
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/shipping" element={<Shipping />} />
+            <Route path="/returns" element={<Returns />} />
+            <Route path="/faq" element={<Faq />} />
+            <Route path="/track-order" element={<TrackOrder />} />
+
+            {/* أي لينك مش موجود بدل صفحة بيضاء */}
             <Route path="*" element={<NotFound />} />
           </Route>
 
@@ -72,20 +87,23 @@ function App() {
             element={<AdminLogin />}
           />
 
-          <Route
-            path="/admin/dashboard"
-            element={<AdminDashboard />}
-          />
+          {/* صفحات الأدمن محمية: الأدمن المسجل ما يتطردش عند الـ Refresh */}
+          <Route element={<ProtectedAdminRoute />}>
+            <Route
+              path="/admin/dashboard"
+              element={<AdminDashboard />}
+            />
 
-          <Route
-            path="/admin/products"
-            element={<AdminProducts />}
-          />
+            <Route
+              path="/admin/products"
+              element={<AdminProducts />}
+            />
 
-          <Route
-            path="/admin/coupons"
-            element={<AdminCoupons />}
-          />
+            <Route
+              path="/admin/coupons"
+              element={<AdminCoupons />}
+            />
+          </Route>
         </Routes>
       </BrowserRouter>
     </CartProvider>

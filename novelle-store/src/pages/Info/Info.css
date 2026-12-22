@@ -1,0 +1,137 @@
+/* صفحات المعلومات: تواصل / شحن / استرجاع / أسئلة / تتبع طلب */
+
+.info-page {
+  background: var(--background);
+  color: var(--text);
+  padding: 90px 6% 80px;
+}
+
+.info-hero {
+  max-width: 820px;
+  margin: 0 auto 44px;
+  text-align: center;
+}
+
+.info-subtitle {
+  display: block;
+  color: var(--primary-light);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 4px;
+  margin-bottom: 16px;
+}
+
+.info-hero h1 {
+  font-size: clamp(30px, 4vw, 46px);
+  font-weight: 500;
+}
+
+.info-content {
+  max-width: 820px;
+  margin: 0 auto;
+  line-height: 1.9;
+  color: var(--secondary-text);
+  font-size: 15px;
+}
+
+.info-content h2 {
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 600;
+  margin: 30px 0 8px;
+}
+
+.info-content h3 {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.info-content p {
+  margin-bottom: 14px;
+}
+
+.info-content a {
+  color: var(--primary-light);
+}
+
+.info-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin: 26px 0;
+}
+
+.info-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px;
+}
+
+.info-card p {
+  margin-bottom: 0;
+}
+
+.info-faq {
+  border-bottom: 1px solid var(--border);
+  padding: 18px 0;
+}
+
+.info-faq p {
+  margin-bottom: 0;
+}
+
+.info-form {
+  display: grid;
+  gap: 16px;
+  max-width: 440px;
+  margin: 26px 0;
+}
+
+.info-form label {
+  display: grid;
+  gap: 8px;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.info-form input {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.info-form input:focus {
+  outline: none;
+  border-color: var(--primary-light);
+}
+
+.info-form button {
+  background: var(--primary);
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 13px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.info-form button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.info-error {
+  color: #e08a97;
+}
+
+.info-result {
+  max-width: 440px;
+}

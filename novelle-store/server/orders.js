@@ -1,5 +1,7 @@
 const express = require("express");
+const crypto = require("crypto");
 const { db } = require("./firebaseAdmin");
+const { createRateLimiter } = require("./rateLimit");
 
 const router = express.Router();
 
@@ -7,37 +9,147 @@ const productsRef = db.collection("products");
 const couponsRef = db.collection("coupons");
 const shippingRef = db.collection("shippingZones");
 const ordersRef = db.collection("orders");
+const idempotencyRef = db.collection("orderIdempotency");
 
 const DEPOSIT_AMOUNT = 100;
 
-// DATE HELPER
+// حماية من الطلبات الوهمية: حد أقصى 10 محاولات إنشاء طلب كل 10 دقايق من نفس الـ IP
+const createOrderLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 10,
+  message: "طلبات كتير في وقت قصير، استنى شوية وجرّب تاني.",
+});
+
+// تتبع الطلب: حد أقصى 20 محاولة كل 10 دقايق من نفس الـ IP
+const trackOrderLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  message: "محاولات كتير في وقت قصير، استنى شوية وجرّب تاني.",
+});
+
 const parseDate = (value) => {
   if (!value) return null;
-
   if (value.toDate && typeof value.toDate === "function") {
     return value.toDate();
   }
-
   const date = new Date(value);
-
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
+// خطأ معروف برسالة عربية واضحة للعميل
+class OrderError extends Error {
+  constructor(code, message, extra = {}) {
+    super(message);
+    this.code = code;
+    this.extra = extra;
+  }
+}
+
+// تجميع السطور المكررة لنفس المنتج قبل فحص المخزون
+function mergeItems(items) {
+  const merged = new Map();
+
+  for (const item of items) {
+    const productCode = item?.productCode || item?.id;
+    const quantity = Number(item?.quantity);
+
+    if (
+      typeof productCode !== "string" ||
+      !/^NVL-\d{4}$/.test(productCode) ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > 100
+    ) {
+      return null;
+    }
+
+    merged.set(productCode, (merged.get(productCode) || 0) + quantity);
+  }
+
+  for (const quantity of merged.values()) {
+    if (quantity > 100) return null;
+  }
+
+  return [...merged.entries()].map(([productCode, quantity]) => ({
+    productCode,
+    quantity,
+  }));
+}
+
+// رد الطلب الموجود أصلًا (idempotency) من غير ما نعمل طلب جديد
+async function existingOrderResponse(res, orderId) {
+  const orderDoc = await ordersRef.doc(orderId).get();
+  if (!orderDoc.exists) return null;
+
+  const order = orderDoc.data();
+
+  return res.status(200).json({
+    success: true,
+    duplicate: true,
+    message: "الطلب ده اتسجل قبل كده، مش هنعمل طلب تاني.",
+    orderId,
+    subtotal: order.subtotal,
+    couponDiscount: order.couponDiscount,
+    shippingCost: order.shippingCost,
+    deliveryDays: order.deliveryDays,
+    total: order.total,
+    depositAmount: order.depositAmount,
+    remainingAmount: order.remainingAmount,
+    depositStatus: order.depositStatus,
+    coupon: order.coupon || null,
+    shipping: order.shipping
+      ? {
+          governorate: order.shipping.governorate,
+          cost: order.shipping.cost,
+          deliveryDays: order.shipping.deliveryDays,
+        }
+      : null,
+    items: order.items || [],
+  });
+}
+
 // CREATE NEW ORDER
-router.post("/", async (req, res) => {
+router.post("/", createOrderLimiter, async (req, res) => {
   try {
-    const {
-      customer,
-      items,
-      paymentMethod,
-      notes,
-      couponCode,
-    } = req.body;
+    const { customer, items, paymentMethod, notes, couponCode } = req.body;
 
-    // =========================
+    // IDEMPOTENCY KEY: الفرونت بيبعت مفتاح واحد لكل محاولة شراء
+    // وبيعيد استخدامه عند إعادة المحاولة أو الدوس مرتين.
+    const rawIdempotencyKey =
+      req.get("Idempotency-Key") || req.body.idempotencyKey;
+
+    let idempotencyDocRef = null;
+
+    if (rawIdempotencyKey !== undefined && rawIdempotencyKey !== null) {
+      if (
+        typeof rawIdempotencyKey !== "string" ||
+        !/^[A-Za-z0-9_-]{8,128}$/.test(rawIdempotencyKey)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid idempotency key",
+        });
+      }
+
+      const keyHash = crypto
+        .createHash("sha256")
+        .update(rawIdempotencyKey)
+        .digest("hex");
+
+      idempotencyDocRef = idempotencyRef.doc(keyHash);
+
+      const existing = await idempotencyDocRef.get();
+
+      if (existing.exists && existing.data().orderId) {
+        const response = await existingOrderResponse(
+          res,
+          existing.data().orderId
+        );
+        if (response) return response;
+      }
+    }
+
     // VALIDATE CUSTOMER
-    // =========================
-
     if (
       !customer ||
       typeof customer.fullName !== "string" ||
@@ -56,10 +168,7 @@ router.post("/", async (req, res) => {
       });
     }
 
-    // =========================
     // VALIDATE PRODUCTS
-    // =========================
-
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
@@ -81,10 +190,16 @@ router.post("/", async (req, res) => {
       });
     }
 
-    // =========================
-    // GET SHIPPING ZONE
-    // =========================
+    const mergedItems = mergeItems(items);
 
+    if (!mergedItems) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product information",
+      });
+    }
+
+    // GET SHIPPING ZONE
     const governorate = customer.governorate.trim();
 
     const shippingSnapshot = await shippingRef
@@ -124,93 +239,7 @@ router.post("/", async (req, res) => {
       });
     }
 
-    // =========================
-    // VERIFY PRODUCTS
-    // =========================
-
-    let subtotal = 0;
-    const verifiedItems = [];
-
-    for (const item of items) {
-      const productCode = item.productCode || item.id;
-      const quantity = Number(item.quantity);
-
-      if (
-        typeof productCode !== "string" ||
-        !/^NVL-\d{4}$/.test(productCode) ||
-        !Number.isInteger(quantity) ||
-        quantity < 1 ||
-        quantity > 100
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid product information",
-        });
-      }
-
-      const productDoc = await productsRef.doc(productCode).get();
-
-      if (!productDoc.exists) {
-        return res.status(400).json({
-          success: false,
-          message: `Product ${productCode} does not exist`,
-        });
-      }
-
-      const product = productDoc.data();
-
-      if (product.active !== true) {
-        return res.status(400).json({
-          success: false,
-          message: `Product ${productCode} is unavailable`,
-        });
-      }
-
-      const originalPrice = Number(product.price);
-      const discount = Number(product.discount || 0);
-
-      if (
-        !Number.isFinite(originalPrice) ||
-        originalPrice < 0 ||
-        !Number.isFinite(discount) ||
-        discount < 0 ||
-        discount > 100
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: `Invalid price information for ${productCode}`,
-        });
-      }
-
-      const finalPrice = Number(
-        (originalPrice * (1 - discount / 100)).toFixed(2)
-      );
-
-      const itemTotal = Number(
-        (finalPrice * quantity).toFixed(2)
-      );
-
-      subtotal += itemTotal;
-
-      verifiedItems.push({
-        id: productCode,
-        productCode,
-        name: product.name || "",
-        nameAr: product.nameAr || "",
-        originalPrice,
-        discount,
-        price: finalPrice,
-        quantity,
-        total: itemTotal,
-      });
-    }
-
-    subtotal = Number(subtotal.toFixed(2));
-
-    // =========================
-    // VALIDATE COUPON CODE
-    // =========================
-
+    // VALIDATE COUPON CODE FORMAT
     let normalizedCouponCode = null;
 
     if (couponCode && couponCode !== "null") {
@@ -223,56 +252,145 @@ router.post("/", async (req, res) => {
           message: "Invalid coupon code",
         });
       }
-
       normalizedCouponCode = couponCode.trim().toUpperCase();
     }
-
-    // =========================
-    // ORDER VARIABLES
-    // =========================
 
     const orderRef = ordersRef.doc();
     const now = new Date();
 
+    let verifiedItems = [];
+    let subtotal = 0;
     let couponDiscount = 0;
     let finalTotal = 0;
     let couponDetails = null;
-
     let depositAmount = 0;
     let remainingAmount = 0;
 
-    // =========================
-    // FIRESTORE TRANSACTION
-    // =========================
-
+    // FIRESTORE TRANSACTION: كل القراءات الأول وبعدين الكتابات —
+    // فحص المخزون وخصمه، الكوبون، إنشاء الطلب، ومفتاح الـ idempotency،
+    // كله ذريًا فمفيش بيع زيادة ولا طلب مكرر.
     await db.runTransaction(async (transaction) => {
+      // --- قراءات ---
+      if (idempotencyDocRef) {
+        const idempotencyDoc = await transaction.get(idempotencyDocRef);
+        if (idempotencyDoc.exists) {
+          throw new OrderError(
+            "DUPLICATE_ORDER",
+            "الطلب ده اتسجل قبل كده.",
+            { orderId: idempotencyDoc.data().orderId }
+          );
+        }
+      }
+
+      const productDocs = [];
+      for (const item of mergedItems) {
+        const doc = await transaction.get(productsRef.doc(item.productCode));
+        productDocs.push({ item, doc });
+      }
+
       let couponRef = null;
       let coupon = null;
-
-      // COUPON VALIDATION
       if (normalizedCouponCode) {
         couponRef = couponsRef.doc(normalizedCouponCode);
-
         const couponDoc = await transaction.get(couponRef);
-
         if (!couponDoc.exists) {
           throw new Error("COUPON_NOT_FOUND");
         }
-
         coupon = couponDoc.data();
+      }
 
-        if (coupon.active !== true) {
-          throw new Error("COUPON_INACTIVE");
+      // --- فحص المنتجات والمخزون وحساب الإجمالي ---
+      verifiedItems = [];
+      subtotal = 0;
+
+      for (const { item, doc } of productDocs) {
+        if (!doc.exists) {
+          throw new OrderError(
+            "PRODUCT_NOT_FOUND",
+            `المنتج ${item.productCode} مش موجود.`,
+            { productCode: item.productCode }
+          );
         }
 
-        const startDate = parseDate(coupon.startDate);
+        const product = doc.data();
+        const displayName =
+          product.nameAr || product.name || item.productCode;
 
+        if (product.active !== true) {
+          throw new OrderError(
+            "PRODUCT_UNAVAILABLE",
+            `المنتج ${displayName} مش متاح حاليًا.`,
+            { productCode: item.productCode }
+          );
+        }
+
+        const stock = Number(product.stock ?? 0);
+
+        if (!Number.isFinite(stock) || stock < item.quantity) {
+          const available = Number.isFinite(stock)
+            ? Math.max(0, Math.floor(stock))
+            : 0;
+          throw new OrderError(
+            "INSUFFICIENT_STOCK",
+            available > 0
+              ? `الكمية المتاحة من ${displayName} هي ${available} بس.`
+              : `المنتج ${displayName} خلص من المخزون.`,
+            { productCode: item.productCode, available }
+          );
+        }
+
+        const originalPrice = Number(product.price);
+        const discount = Number(product.discount || 0);
+
+        if (
+          !Number.isFinite(originalPrice) ||
+          originalPrice < 0 ||
+          !Number.isFinite(discount) ||
+          discount < 0 ||
+          discount > 100
+        ) {
+          throw new OrderError(
+            "INVALID_PRICE",
+            `بيانات سعر المنتج ${item.productCode} مش سليمة.`,
+            { productCode: item.productCode }
+          );
+        }
+
+        const finalPrice = Number(
+          (originalPrice * (1 - discount / 100)).toFixed(2)
+        );
+        const itemTotal = Number((finalPrice * item.quantity).toFixed(2));
+
+        subtotal += itemTotal;
+
+        verifiedItems.push({
+          id: item.productCode,
+          productCode: item.productCode,
+          name: product.name || "",
+          nameAr: product.nameAr || "",
+          originalPrice,
+          discount,
+          price: finalPrice,
+          quantity: item.quantity,
+          total: itemTotal,
+        });
+      }
+
+      subtotal = Number(subtotal.toFixed(2));
+
+      // --- الكوبون ---
+      couponDiscount = 0;
+      couponDetails = null;
+
+      if (coupon) {
+        if (coupon.active !== true) throw new Error("COUPON_INACTIVE");
+
+        const startDate = parseDate(coupon.startDate);
         if (startDate && now < startDate) {
           throw new Error("COUPON_NOT_STARTED");
         }
 
         const expiryDate = parseDate(coupon.expiryDate);
-
         if (expiryDate && now > expiryDate) {
           throw new Error("COUPON_EXPIRED");
         }
@@ -296,18 +414,12 @@ router.post("/", async (req, res) => {
 
         const discountValue = Number(coupon.discountValue);
 
-        if (
-          !Number.isFinite(discountValue) ||
-          discountValue <= 0
-        ) {
+        if (!Number.isFinite(discountValue) || discountValue <= 0) {
           throw new Error("INVALID_COUPON_VALUE");
         }
 
         if (coupon.discountType === "percentage") {
-          if (discountValue > 100) {
-            throw new Error("INVALID_COUPON_VALUE");
-          }
-
+          if (discountValue > 100) throw new Error("INVALID_COUPON_VALUE");
           couponDiscount = subtotal * (discountValue / 100);
         } else if (coupon.discountType === "fixed") {
           couponDiscount = discountValue;
@@ -327,68 +439,43 @@ router.post("/", async (req, res) => {
         };
       }
 
-      // =========================
-      // CALCULATE FINAL TOTAL
-      // =========================
-
+      // --- الإجمالي والعربون ---
       const productsTotal = Number(
         Math.max(0, subtotal - couponDiscount).toFixed(2)
       );
-
-      // ADD SHIPPING COST
-      finalTotal = Number(
-        (productsTotal + shippingCost).toFixed(2)
-      );
-
-      // =========================
-      // CALCULATE DEPOSIT
-      // =========================
-
-      depositAmount = Math.min(
-        DEPOSIT_AMOUNT,
-        finalTotal
-      );
-
+      finalTotal = Number((productsTotal + shippingCost).toFixed(2));
+      depositAmount = Math.min(DEPOSIT_AMOUNT, finalTotal);
       remainingAmount = Number(
         Math.max(0, finalTotal - depositAmount).toFixed(2)
       );
 
-      // =========================
-      // ORDER DATA
-      // =========================
+      // --- كتابات: خصم المخزون ---
+      for (const { item, doc } of productDocs) {
+        transaction.update(doc.ref, {
+          stock: Number(doc.data().stock ?? 0) - item.quantity,
+          updatedAt: now.toISOString(),
+        });
+      }
 
       const orderData = {
         customer: {
           fullName: customer.fullName.trim(),
           phone: customer.phone,
-
           email:
             typeof customer.email === "string"
               ? customer.email.trim()
               : "",
-
           governorate,
           city: customer.city.trim(),
           address: customer.address.trim(),
         },
-
         items: verifiedItems,
-
         paymentMethod,
-
         notes:
-          typeof notes === "string"
-            ? notes.trim().slice(0, 1000)
-            : "",
-
-        // PRODUCTS TOTAL
+          typeof notes === "string" ? notes.trim().slice(0, 1000) : "",
         subtotal,
-
-        // COUPON
         coupon: couponDetails,
         couponDiscount,
-
-        // SHIPPING
         shipping: {
           zoneId: shippingZoneDoc.id,
           governorate,
@@ -396,71 +483,71 @@ router.post("/", async (req, res) => {
           deliveryDays,
           notes: shippingZone.notes || "",
         },
-
         shippingCost,
         deliveryDays,
-
-        // FINAL TOTAL
         total: finalTotal,
-
-        // DEPOSIT
         depositAmount,
         remainingAmount,
         depositStatus: "awaiting_confirmation",
-
         currency: "EGP",
-
         status: "pending",
-
+        // أعلام عشان الإلغاء يرجّع المخزون/الكوبون مرة واحدة بس
+        stockReserved: true,
+        stockRestored: false,
+        couponUsageCounted: Boolean(couponRef),
+        couponUsageRestored: false,
         createdAt: now,
       };
 
-      // CREATE ORDER
       transaction.create(orderRef, orderData);
 
-      // UPDATE COUPON USAGE
       if (couponRef) {
         transaction.update(couponRef, {
           usageCount: Number(coupon.usageCount || 0) + 1,
         });
       }
-    });
 
-    // =========================
-    // SUCCESS RESPONSE
-    // =========================
+      if (idempotencyDocRef) {
+        transaction.create(idempotencyDocRef, {
+          orderId: orderRef.id,
+          createdAt: now,
+        });
+      }
+    });
 
     return res.status(201).json({
       success: true,
       message: "Order created successfully",
-
       orderId: orderRef.id,
-
       subtotal,
       couponDiscount,
-
       shippingCost,
       deliveryDays,
-
       total: finalTotal,
-
       depositAmount,
       remainingAmount,
-
       depositStatus: "awaiting_confirmation",
-
       coupon: couponDetails,
-
-      shipping: {
-        governorate,
-        cost: shippingCost,
-        deliveryDays,
-      },
-
+      shipping: { governorate, cost: shippingCost, deliveryDays },
       items: verifiedItems,
     });
-
   } catch (error) {
+    // طلب مكرر وصل في نفس اللحظة: رجّع الطلب الأصلي
+    if (error.code === "DUPLICATE_ORDER" && error.extra?.orderId) {
+      const response = await existingOrderResponse(res, error.extra.orderId);
+      if (response) return response;
+    }
+
+    if (error instanceof OrderError) {
+      return res.status(400).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+        messageAr: error.message,
+        ...error.extra,
+      });
+    }
+
     console.error("Create Order Error:", error);
 
     const couponErrors = {
@@ -484,6 +571,68 @@ router.post("/", async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to create order",
+    });
+  }
+});
+
+// TRACK ORDER (public, safe): رقم الطلب + نفس رقم التليفون.
+// بيرجع الحالة والتواريخ بس، من غير أي بيانات عميل.
+router.post("/track", trackOrderLimiter, async (req, res) => {
+  try {
+    const orderId =
+      typeof req.body?.orderId === "string" ? req.body.orderId.trim() : "";
+    const phone =
+      typeof req.body?.phone === "string"
+        ? req.body.phone.replace(/[\s-]/g, "")
+        : "";
+
+    const normalizedPhone = phone.startsWith("+20")
+      ? `0${phone.slice(3)}`
+      : phone.startsWith("20") && phone.length === 12
+        ? `0${phone.slice(2)}`
+        : phone;
+
+    if (
+      !orderId ||
+      orderId.length > 100 ||
+      !/^01\d{9}$/.test(normalizedPhone)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "اكتب رقم الطلب ورقم التليفون صح.",
+      });
+    }
+
+    const orderDoc = await ordersRef.doc(orderId).get();
+    const order = orderDoc.exists ? orderDoc.data() : null;
+
+    // رسالة واحدة عامة سواء الطلب مش موجود أو التليفون غلط
+    if (!order || order.customer?.phone !== normalizedPhone) {
+      return res.status(404).json({
+        success: false,
+        message: "مش لاقيين طلب بالبيانات دي، اتأكد من رقم الطلب والتليفون.",
+      });
+    }
+
+    const toIso = (value) => {
+      const date = parseDate(value);
+      return date ? date.toISOString() : null;
+    };
+
+    return res.status(200).json({
+      success: true,
+      orderId,
+      status: order.status || "pending",
+      depositStatus: order.depositStatus || null,
+      deliveryDays: order.deliveryDays ?? null,
+      createdAt: toIso(order.createdAt),
+      updatedAt: toIso(order.updatedAt),
+    });
+  } catch (error) {
+    console.error("Track Order Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "حصلت مشكلة، جرّب تاني كمان شوية.",
     });
   }
 });

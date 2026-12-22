@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { Medal } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
 import "./Categories.css";
 
@@ -12,7 +13,8 @@ const categories = [
   {
     id: 2,
     name: "medallions",
-    image: "https://myluxelook.com/images/large/medallion-necklace-trend-elegant-intricate-design.webp",
+    // الصورة الخارجية القديمة كانت مكسورة، فبنستخدم خلفية متدرجة محلية
+    image: null,
     path: "/shop?category=medallions",
   },
   {
@@ -60,12 +62,18 @@ function Categories() {
               key={category.id}
             >
               <div className="category-image-wrapper">
-                <img
-                  src={category.image}
-                  alt={t(category.name)}
-                  className="category-image"
-                  loading="lazy"
-                />
+                {category.image ? (
+                  <img
+                    src={category.image}
+                    alt={t(category.name)}
+                    className="category-image"
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="category-image-placeholder">
+                    <Medal size={64} strokeWidth={1.2} />
+                  </div>
+                )}
               </div>
 
               <div className="category-info">

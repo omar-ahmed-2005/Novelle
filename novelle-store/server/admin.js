@@ -32,6 +32,8 @@ router.get("/orders", verifyAdmin, async (req, res) => {
 });
 
 // UPDATE ORDER STATUS
+// الإلغاء بيرجّع المخزون واستخدام الكوبون مرة واحدة بس (أعلام على الطلب)،
+// والرجوع من الإلغاء بيحجز المخزون من جديد لو متاح — كله في transaction.
 router.patch("/orders/:id/status", verifyAdmin, async (req, res) => {
   try {
     const { status } = req.body;
@@ -52,18 +54,110 @@ router.patch("/orders/:id/status", verifyAdmin, async (req, res) => {
     }
 
     const orderRef = db.collection("orders").doc(req.params.id);
-    const order = await orderRef.get();
+    const now = new Date();
 
-    if (!order.exists) {
-      return res.status(404).json({
-        success: false,
-        message: "Order not found",
-      });
-    }
+    await db.runTransaction(async (transaction) => {
+      const orderDoc = await transaction.get(orderRef);
 
-    await orderRef.update({
-      status,
-      updatedAt: new Date(),
+      if (!orderDoc.exists) {
+        const error = new Error("ORDER_NOT_FOUND");
+        error.code = "ORDER_NOT_FOUND";
+        throw error;
+      }
+
+      const order = orderDoc.data();
+      const previousStatus = order.status;
+      const items = Array.isArray(order.items) ? order.items : [];
+
+      const cancelling =
+        status === "cancelled" && previousStatus !== "cancelled";
+      const uncancelling =
+        status !== "cancelled" && previousStatus === "cancelled";
+
+      // طلبات قديمة قبل نظام المخزون مفيهاش stockReserved،
+      // فمش بنرجّعلها حاجة عشان المخزون ما يزيدش بالغلط.
+      const shouldRestoreStock =
+        cancelling && order.stockReserved === true && !order.stockRestored;
+      const shouldReserveStock =
+        uncancelling && order.stockReserved === true && order.stockRestored;
+
+      const couponCode = order.coupon?.code || null;
+      const shouldRestoreCoupon =
+        cancelling &&
+        couponCode &&
+        order.couponUsageCounted === true &&
+        !order.couponUsageRestored;
+      const shouldRecountCoupon =
+        uncancelling &&
+        couponCode &&
+        order.couponUsageCounted === true &&
+        order.couponUsageRestored;
+
+      // --- قراءات ---
+      const productDocs = [];
+      if (shouldRestoreStock || shouldReserveStock) {
+        for (const item of items) {
+          const code = item.productCode || item.id;
+          if (!code) continue;
+          const doc = await transaction.get(
+            db.collection("products").doc(code)
+          );
+          productDocs.push({ item, doc });
+        }
+      }
+
+      let couponDoc = null;
+      if (shouldRestoreCoupon || shouldRecountCoupon) {
+        couponDoc = await transaction.get(
+          db.collection("coupons").doc(couponCode)
+        );
+      }
+
+      // --- فحص المخزون عند الرجوع من الإلغاء ---
+      if (shouldReserveStock) {
+        for (const { item, doc } of productDocs) {
+          const quantity = Number(item.quantity || 0);
+          const stock = doc.exists ? Number(doc.data().stock ?? 0) : 0;
+          if (!doc.exists || stock < quantity) {
+            const error = new Error(
+              "المخزون مش مكفي عشان الطلب يرجع من الإلغاء."
+            );
+            error.code = "INSUFFICIENT_STOCK";
+            throw error;
+          }
+        }
+      }
+
+      // --- كتابات ---
+      for (const { item, doc } of productDocs) {
+        if (!doc.exists) continue;
+        const quantity = Number(item.quantity || 0);
+        const stock = Number(doc.data().stock ?? 0);
+        transaction.update(doc.ref, {
+          stock: shouldRestoreStock
+            ? stock + quantity
+            : stock - quantity,
+          updatedAt: now.toISOString(),
+        });
+      }
+
+      if (couponDoc && couponDoc.exists) {
+        const usageCount = Number(couponDoc.data().usageCount || 0);
+        transaction.update(couponDoc.ref, {
+          usageCount: shouldRestoreCoupon
+            ? Math.max(0, usageCount - 1)
+            : usageCount + 1,
+        });
+      }
+
+      const updates = { status, updatedAt: now };
+      if (shouldRestoreStock) updates.stockRestored = true;
+      if (shouldReserveStock) updates.stockRestored = false;
+      if (shouldRestoreCoupon) updates.couponUsageRestored = true;
+      if (shouldRecountCoupon) updates.couponUsageRestored = false;
+      if (cancelling) updates.cancelledAt = now;
+
+      transaction.update(orderRef, updates);
     });
 
     return res.status(200).json({
@@ -71,6 +165,19 @@ router.patch("/orders/:id/status", verifyAdmin, async (req, res) => {
       message: "Order status updated successfully",
     });
   } catch (error) {
+    if (error.code === "ORDER_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found",
+      });
+    }
+    if (error.code === "INSUFFICIENT_STOCK") {
+      return res.status(409).json({
+        success: false,
+        code: "INSUFFICIENT_STOCK",
+        message: error.message,
+      });
+    }
     console.error("Update Order Error:", error);
     return res.status(500).json({
       success: false,
