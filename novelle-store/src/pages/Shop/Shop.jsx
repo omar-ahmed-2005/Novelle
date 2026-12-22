@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Search,
   SlidersHorizontal,
@@ -9,18 +9,18 @@ import {
 } from "lucide-react";
 
 import { useLanguage } from "../../context/LanguageContext";
+import {
+  categoryTree,
+  findCategoryNode,
+  productMatchesCategoryPath,
+  categoryLabel,
+} from "../../data/categories";
 import "./Shop.css";
 
-const API_URL = "http://localhost:5000/api/products";
+import { API_BASE } from "../../config/api";
 
-const categories = [
-  { id: "all", en: "All Products", ar: "كل المنتجات" },
-  { id: "frames", en: "Frames", ar: "براويز" },
-  { id: "medallions", en: "Medallions", ar: "ميداليات" },
-  { id: "mugs", en: "Mugs", ar: "مجّات" },
-  { id: "accessories", en: "Accessories", ar: "إكسسوارات" },
-  { id: "gifts", en: "Gifts", ar: "هدايا" },
-];
+const API_URL = `${API_BASE}/api/products`;
+
 
 function Shop() {
   const { language } = useLanguage();
@@ -30,7 +30,37 @@ function Shop() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [selectedCategory, setSelectedCategory] = useState("all");
+  const navigate = useNavigate();
+  const params = useParams();
+  const [searchParams] = useSearchParams();
+
+  // مسار التصنيف من اللينك: /shop/frames/religious/quran
+  // أو من الـ query: /shop?category=frames (لينكات تصنيفات الهوم)
+  const pathSegments = (params["*"] || "")
+    .split("/")
+    .map((segment) => segment.trim().toLowerCase())
+    .filter(Boolean);
+
+  const querySegments = (searchParams.get("category") || "")
+    .split("/")
+    .map((segment) => segment.trim().toLowerCase())
+    .filter(Boolean);
+
+  const categoryPath = pathSegments.length
+    ? pathSegments
+    : querySegments;
+
+  const currentNode = categoryPath.length
+    ? findCategoryNode(categoryPath)
+    : null;
+  const invalidPath = categoryPath.length > 0 && !currentNode;
+
+  // لو التصنيف له أنواع فرعية، نعرض الأنواع الأول بدل المنتجات،
+  // إلا لو العميل اختار "عرض الكل" (?view=all).
+  const showSubcategories =
+    Boolean(currentNode?.children?.length) &&
+    searchParams.get("view") !== "all";
+
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("featured");
 
@@ -119,21 +149,17 @@ function Shop() {
     const matchesCategoryName =
       (product.category || "").toLowerCase().includes(search);
 
-    const matchesCategory =
-      selectedCategory === "all" ||
-      product.category === selectedCategory;
-
-    if (matchesCode) {
-      return true;
-    }
+    const matchesCategory = productMatchesCategoryPath(
+      product,
+      categoryPath
+    );
 
     return (
       matchesCategory &&
-      (
+      (matchesCode ||
         matchesName ||
         matchesCategoryName ||
-        search === ""
-      )
+        search === "")
     );
   });
 
@@ -166,7 +192,11 @@ function Shop() {
           </span>
 
           <h1>
-            {isArabic ? "متجرنا" : "Our Collection"}
+            {currentNode
+              ? categoryLabel(currentNode, isArabic)
+              : isArabic
+                ? "متجرنا"
+                : "Our Collection"}
           </h1>
 
           <p>
@@ -185,18 +215,100 @@ function Shop() {
         {/* CATEGORY FILTERS */}
 
         <div className="shop-categories">
-          {categories.map((category) => (
+          <button
+            className={categoryPath.length === 0 ? "active" : ""}
+            onClick={() => navigate("/shop")}
+          >
+            {isArabic ? "كل المنتجات" : "All Products"}
+          </button>
+
+          {categoryTree.map((category) => (
             <button
               key={category.id}
               className={
-                selectedCategory === category.id ? "active" : ""
+                categoryPath[0] === category.id ? "active" : ""
               }
-              onClick={() => setSelectedCategory(category.id)}
+              onClick={() => navigate(`/shop/${category.id}`)}
             >
-              {isArabic ? category.ar : category.en}
+              {categoryLabel(category, isArabic)}
             </button>
           ))}
         </div>
+
+        {/* BREADCRUMB */}
+        {categoryPath.length > 0 && !invalidPath && (
+          <nav className="shop-breadcrumb">
+            <Link to="/shop">{isArabic ? "المتجر" : "Shop"}</Link>
+            {categoryPath.map((segment, index) => {
+              const node = findCategoryNode(
+                categoryPath.slice(0, index + 1)
+              );
+              return (
+                <span key={segment}>
+                  {" / "}
+                  <Link
+                    to={`/shop/${categoryPath
+                      .slice(0, index + 1)
+                      .join("/")}`}
+                  >
+                    {categoryLabel(node, isArabic)}
+                  </Link>
+                </span>
+              );
+            })}
+          </nav>
+        )}
+
+        {invalidPath ? (
+          <div className="shop-empty-state">
+            <Search size={35} />
+            <h2>
+              {isArabic ? "التصنيف ده مش موجود" : "Category Not Found"}
+            </h2>
+            <button onClick={() => navigate("/shop")}>
+              {isArabic ? "ارجع للمتجر" : "Back to Shop"}
+            </button>
+          </div>
+        ) : showSubcategories ? (
+          /* أنواع فرعية: براويز -> لاعبين / أنمي / طبيعة / ديني */
+          <>
+            <div className="shop-subcategories">
+              {currentNode.children.map((child) => {
+                const childPath = [...categoryPath, child.id];
+                const count = products.filter((product) =>
+                  productMatchesCategoryPath(product, childPath)
+                ).length;
+
+                return (
+                  <Link
+                    key={child.id}
+                    to={`/shop/${childPath.join("/")}`}
+                    className="shop-subcategory-card"
+                  >
+                    <h3>{categoryLabel(child, isArabic)}</h3>
+                    <span>
+                      {isArabic
+                        ? `${count} منتجات`
+                        : `${count} Products`}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+
+            <div className="shop-view-all">
+              <Link
+                to={`/shop/${categoryPath.join("/")}?view=all`}
+                className="shop-view-all-btn"
+              >
+                {isArabic
+                  ? `عرض كل منتجات ${categoryLabel(currentNode, true)}`
+                  : `View All ${categoryLabel(currentNode, false)}`}
+              </Link>
+            </div>
+          </>
+        ) : (
+          <>
 
         {/* TOOLBAR */}
 
@@ -409,7 +521,7 @@ function Shop() {
             <button
               onClick={() => {
                 setSearchTerm("");
-                setSelectedCategory("all");
+                navigate("/shop");
               }}
             >
               {isArabic ? "عرض كل المنتجات" : "Show All Products"}
@@ -417,6 +529,8 @@ function Shop() {
 
           </div>
 
+        )}
+          </>
         )}
 
       </section>

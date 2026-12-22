@@ -16,6 +16,7 @@ import Shop from "./pages/Shop/Shop";
 import ProductDetails from "./pages/ProductDetails/ProductDetails";
 import Cart from "./pages/Cart/Cart";
 import Checkout from "./pages/Checkout/Checkout";
+import NotFound from "./pages/NotFound/NotFound";
 
 import AdminLogin from "./pages/Admin/AdminLogin";
 import AdminDashboard from "./pages/Admin/AdminDashboard";
@@ -49,6 +50,8 @@ function App() {
             <Route path="/" element={<Home />} />
             <Route path="/about" element={<About />} />
             <Route path="/shop" element={<Shop />} />
+            {/* صفحات التصنيفات المتداخلة: /shop/frames/religious/quran */}
+            <Route path="/shop/*" element={<Shop />} />
             <Route path="/products" element={<Shop />} />
 
             <Route
@@ -58,6 +61,9 @@ function App() {
 
             <Route path="/cart" element={<Cart />} />
             <Route path="/checkout" element={<Checkout />} />
+
+            {/* أي لينك مش موجود (زي /contact و/shipping) بدل صفحة بيضاء */}
+            <Route path="*" element={<NotFound />} />
           </Route>
 
           {/* ADMIN ROUTES */}

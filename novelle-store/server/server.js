@@ -16,9 +16,32 @@ const app = express();
 // CORS
 // =========================
 
+// CLIENT_URL ممكن يكون أكتر من دومين مفصولين بفواصل، مثال:
+// CLIENT_URL=https://novelle.vercel.app,https://novelle-git-main.vercel.app
+const allowedOrigins = (
+  process.env.CLIENT_URL || "http://localhost:5173"
+)
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
+if (!process.env.CLIENT_URL && process.env.NODE_ENV === "production") {
+  console.warn(
+    "WARNING: CLIENT_URL is not set. CORS only allows http://localhost:5173, " +
+      "so the deployed frontend will be blocked. Set CLIENT_URL to your Vercel domain."
+  );
+}
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || "http://localhost:5173",
+    origin(origin, callback) {
+      // طلبات من غير Origin (curl / health checks) مسموحة
+      if (!origin || allowedOrigins.includes(origin.replace(/\/+$/, ""))) {
+        return callback(null, true);
+      }
+
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
   })
 );
 

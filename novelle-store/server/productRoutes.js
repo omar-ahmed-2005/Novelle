@@ -3,6 +3,10 @@ const router = express.Router();
 
 const { db } = require("./firebaseAdmin");
 const verifyAdmin = require("./middleware/adminAuth");
+const {
+  validateCategoryPath,
+  categoryPathFromLegacy,
+} = require("./categories");
 
 const productsRef = db.collection("products");
 
@@ -65,6 +69,7 @@ router.post("/", verifyAdmin, async (req, res) => {
       name,
       nameAr,
       category,
+      categoryPath,
       price,
       discount,
       stock,
@@ -74,10 +79,16 @@ router.post("/", verifyAdmin, async (req, res) => {
       active,
     } = req.body;
 
-    if (!name || !category || price === undefined) {
+    // مسار التصنيف: ["frames", "religious", "quran"] — ولو ما اتبعتش
+    // بنرجع للشكل القديم category لوحدها.
+    const validCategoryPath =
+      validateCategoryPath(categoryPath) ||
+      categoryPathFromLegacy(category);
+
+    if (!name || !validCategoryPath || price === undefined) {
       return res.status(400).json({
         success: false,
-        message: "Name, category and price are required",
+        message: "Name, a valid category path and price are required",
       });
     }
 
@@ -117,7 +128,9 @@ router.post("/", verifyAdmin, async (req, res) => {
       const newProduct = {
         name,
         nameAr: nameAr || "",
-        category,
+        category: validCategoryPath[0],
+        subcategory: validCategoryPath[1] || "",
+        categoryPath: validCategoryPath,
         price: numericPrice,
         discount: numericDiscount,
         stock: numericStock,
@@ -207,6 +220,7 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
       "name",
       "nameAr",
       "category",
+      "categoryPath",
       "price",
       "discount",
       "stock",
@@ -222,6 +236,28 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
       if (req.body[field] !== undefined) {
         updates[field] = req.body[field];
       }
+    }
+
+    // لو اتبعت مسار تصنيف، لازم يكون موجود في الشجرة،
+    // وcategory/subcategory بيتظبطوا منه تلقائيًا.
+    if (
+      updates.categoryPath !== undefined ||
+      updates.category !== undefined
+    ) {
+      const validCategoryPath =
+        validateCategoryPath(updates.categoryPath) ||
+        categoryPathFromLegacy(updates.category);
+
+      if (!validCategoryPath) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid category path",
+        });
+      }
+
+      updates.category = validCategoryPath[0];
+      updates.subcategory = validCategoryPath[1] || "";
+      updates.categoryPath = validCategoryPath;
     }
 
     if (Object.keys(updates).length === 0) {

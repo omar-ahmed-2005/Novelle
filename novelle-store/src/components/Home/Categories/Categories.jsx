@@ -7,31 +7,31 @@ const categories = [
     id: 1,
     name: "frames",
     image: "https://cdn.papello.com/medium_mount_framed_print_2_88996c9fa4.jpg",
-    path: "/shop/frames",
+    path: "/shop?category=frames",
   },
   {
     id: 2,
     name: "medallions",
     image: "https://myluxelook.com/images/large/medallion-necklace-trend-elegant-intricate-design.webp",
-    path: "/shop/medallions",
+    path: "/shop?category=medallions",
   },
   {
     id: 3,
     name: "mugs",
     image: "https://iaaccrafts.com/web/product/big/202305/4d1d6018b0d32840e185c99fd5e1ad37.jpg",
-    path: "/shop/mugs",
+    path: "/shop?category=mugs",
   },
   {
     id: 4,
     name: "accessories",
     image: "https://azhoneypot.com/cdn/shop/files/womens-accessories.png?v=1771540217&width=3840",
-    path: "/shop/accessories",
+    path: "/shop?category=accessories",
   },
   {
     id: 5,
     name: "gifts",
     image: "https://oripack.tianmind.com/images/gift-box-demo-v1.webp",
-    path: "/shop/gifts",
+    path: "/shop?category=gifts",
   },
 ];
 

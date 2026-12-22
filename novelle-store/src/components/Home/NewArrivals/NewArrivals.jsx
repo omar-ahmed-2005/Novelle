@@ -1,17 +1,40 @@
 import { Link } from "react-router-dom";
 import { ArrowUpLeft, ArrowUpRight } from "lucide-react";
 import { useLanguage } from "../../../context/LanguageContext";
-import products from "../../../data/products";
+import {
+  useProducts,
+  productName,
+  formatPrice,
+} from "../../../hooks/useProducts";
 import "./NewArrivals.css";
 
 function NewArrivals() {
   const { language } = useLanguage();
   const isArabic = language === "AR";
 
-  // Get new products only
-  const newProducts = products
-    .filter((product) => product.isNew)
-    .slice(0, 4);
+  const { products, loading, error } = useProducts();
+
+  // الاختيار: isNew لو موجود في الـ API.
+  // الـ API الحالي مش بيحط الفلاج ده عند إضافة منتج من الأدمن،
+  // فالبديل: الأحدث حسب createdAt، ولو مش موجود حسب رقم كود المنتج.
+  const productTime = (product) => {
+    const value = product.createdAt;
+    if (value?._seconds) return value._seconds * 1000;
+    const time = new Date(value || 0).getTime();
+    if (time) return time;
+    const codeNumber = Number(
+      String(product.productCode || "").replace(/\D/g, "")
+    );
+    return Number.isFinite(codeNumber) ? codeNumber : 0;
+  };
+
+  const flagged = products.filter((product) => product.isNew);
+
+  const newProducts = (
+    flagged.length
+      ? flagged
+      : [...products].sort((a, b) => productTime(b) - productTime(a))
+  ).slice(0, 4);
 
   return (
     <section className="new-arrivals-section">
@@ -50,18 +73,49 @@ function NewArrivals() {
         {/* PRODUCTS */}
 
         <div className="new-arrivals-grid">
-          {newProducts.map((product) => (
+          {loading ? (
+            <p style={{ color: "var(--secondary-text)" }}>
+              {isArabic ? "جاري تحميل المنتجات..." : "Loading products..."}
+            </p>
+          ) : error ? (
+            <p style={{ color: "var(--secondary-text)" }}>
+              {isArabic
+                ? "مش قادرين نحمّل المنتجات دلوقتي، جرّب تاني كمان شوية."
+                : "Products could not be loaded right now. Please try again later."}
+            </p>
+          ) : newProducts.length === 0 ? (
+            <p style={{ color: "var(--secondary-text)" }}>
+              {isArabic ? "لسه مفيش منتجات معروضة." : "No products yet."}
+            </p>
+          ) : (
+            newProducts.map((product) => (
             <Link
-              to={`/products/${product.id}`}
+              to={`/products/${product.productCode}`}
               className="new-arrival-card"
-              key={product.id}
+              key={product.productCode}
             >
               <div className="new-arrival-image">
-                <img
-                  src={product.image}
-                  alt={isArabic ? product.nameAr : product.name}
-                  loading="lazy"
-                />
+                {product.image ? (
+                  <img
+                    src={product.image}
+                    alt={productName(product, isArabic)}
+                    loading="lazy"
+                  />
+                ) : (
+                  <div
+                    style={{
+                      height: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "20px",
+                      textAlign: "center",
+                      color: "var(--secondary-text)",
+                    }}
+                  >
+                    {productName(product, isArabic)}
+                  </div>
+                )}
 
                 <span className="new-arrival-badge">
                   NEW
@@ -77,16 +131,15 @@ function NewArrivals() {
               </div>
 
               <div className="new-arrival-info">
-                <h3>
-                  {isArabic ? product.nameAr : product.name}
-                </h3>
+                <h3>{productName(product, isArabic)}</h3>
 
                 <span className="new-arrival-price">
-                  {product.price} {isArabic ? "ج.م" : "EGP"}
+                  {formatPrice(product.price)} {isArabic ? "ج.م" : "EGP"}
                 </span>
               </div>
             </Link>
-          ))}
+            ))
+          )}
         </div>
 
         {/* FOOTER */}

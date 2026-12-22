@@ -1,0 +1,62 @@
+.not-found-page {
+  min-height: 60vh;
+  padding: 110px 6% 90px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: var(--background);
+  color: var(--text);
+}
+
+.not-found-code {
+  color: var(--primary-light);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  margin-bottom: 18px;
+}
+
+.not-found-page h1 {
+  font-size: clamp(30px, 4vw, 46px);
+  font-weight: 500;
+  margin-bottom: 16px;
+}
+
+.not-found-page p {
+  max-width: 520px;
+  color: var(--secondary-text);
+  font-size: 15px;
+  line-height: 1.9;
+  margin-bottom: 34px;
+}
+
+.not-found-actions {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.not-found-btn {
+  padding: 13px 30px;
+  border-radius: 4px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-decoration: none;
+  transition: opacity 0.25s ease;
+}
+
+.not-found-btn:hover {
+  opacity: 0.85;
+}
+
+.not-found-btn-outline {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}

@@ -21,14 +21,22 @@ import {
 } from "lucide-react";
 
 import { auth } from "../../firebase/firebase";
+import {
+  categoryTree,
+  findCategoryNode,
+  getProductCategoryPath,
+  categoryPathLabel,
+} from "../../data/categories";
 
-const API_URL = "http://localhost:5000/api/products";
+import { API_BASE } from "../../config/api";
+
+const API_URL = `${API_BASE}/api/products`;
 
 const initialForm = {
   name: "",
   nameAr: "",
   price: "",
-  category: "",
+  categoryPath: [],
   description: "",
   descriptionAr: "",
   stock: "0",
@@ -160,6 +168,24 @@ export default function AdminProducts() {
     }));
   };
 
+  // اختيار التصنيف مستوى مستوى: براويز -> ديني -> قرآن.
+  // تغيير مستوى بيمسح اللي تحته، والمنتج بيظهر تلقائيًا في مكانه.
+  const handleCategoryChange = (level, value) => {
+    setForm((previous) => ({
+      ...previous,
+      categoryPath: value
+        ? [...previous.categoryPath.slice(0, level), value]
+        : previous.categoryPath.slice(0, level),
+    }));
+  };
+
+  // مستويات التصنيف اللي تظهر في الفورم حسب الاختيار الحالي
+  const categoryLevels = [categoryTree];
+  for (let level = 0; level < form.categoryPath.length; level += 1) {
+    const node = findCategoryNode(form.categoryPath.slice(0, level + 1));
+    if (node?.children?.length) categoryLevels.push(node.children);
+  }
+
   // Open Add Product Form
   const openAddForm = () => {
     setEditingProduct(null);
@@ -177,7 +203,7 @@ export default function AdminProducts() {
       name: product.name || "",
       nameAr: product.nameAr || "",
       price: String(product.price ?? ""),
-      category: product.category || "",
+      categoryPath: getProductCategoryPath(product),
       description: product.description || "",
       descriptionAr: product.descriptionAr || "",
       stock: String(product.stock ?? 0),
@@ -207,7 +233,8 @@ export default function AdminProducts() {
         name: form.name.trim(),
         nameAr: form.nameAr.trim(),
         price: Number(form.price),
-        category: form.category.trim(),
+        category: form.categoryPath[0] || "",
+        categoryPath: form.categoryPath,
         description: form.description.trim(),
         descriptionAr: form.descriptionAr.trim(),
         stock: Number(form.stock),
@@ -788,7 +815,7 @@ export default function AdminProducts() {
                       </div>
                     </td>
 
-                    <td>{product.category || "Uncategorized"}</td>
+                    <td>{categoryPathLabel(getProductCategoryPath(product), false) || "Uncategorized"}</td>
 
                     <td>{formatPrice(product.price)}</td>
 
@@ -902,22 +929,38 @@ export default function AdminProducts() {
                   />
                 </div>
 
-                <div className="product-form-group">
-                  <label>Category</label>
-                  <select
-                    name="category"
-                    value={form.category}
-                    onChange={handleChange}
-                    required
+                {categoryLevels.map((options, level) => (
+                  <div
+                    className="product-form-group"
+                    key={`category-level-${level}`}
                   >
-                    <option value="">Select Category</option>
-                    <option value="Frames">Frames</option>
-                    <option value="Medallions">Medallions</option>
-                    <option value="Mugs">Mugs</option>
-                    <option value="Accessories">Accessories</option>
-                    <option value="Gifts">Gifts</option>
-                  </select>
-                </div>
+                    <label>
+                      {level === 0
+                        ? "Category"
+                        : level === 1
+                          ? "Subcategory"
+                          : "Type"}
+                    </label>
+                    <select
+                      value={form.categoryPath[level] || ""}
+                      onChange={(e) =>
+                        handleCategoryChange(level, e.target.value)
+                      }
+                      required={level === 0}
+                    >
+                      <option value="">
+                        {level === 0
+                          ? "Select Category"
+                          : "Select (optional)"}
+                      </option>
+                      {options.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.en} — {option.ar}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
 
                 <div className="product-form-group">
                   <label>Stock Quantity</label>

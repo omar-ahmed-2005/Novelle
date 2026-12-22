@@ -29,7 +29,10 @@ import {
 
 import { auth } from "../../firebase/firebase";
 
-const API_URL = "http://localhost:5000/api/admin";
+import { API_BASE } from "../../config/api";
+
+const API_URL = `${API_BASE}/api/admin`;
+const SHIPPING_API = `${API_BASE}/api/admin/shipping`;
 
 const statuses = {
   pending: { label: "Pending", color: "#e6a23c" },
@@ -1229,9 +1232,6 @@ function ShippingManagement() {
     notes: "",
     active: true,
   });
-
-  const SHIPPING_API =
-    "http://localhost:5000/api/admin/shipping";
 
   // GET ADMIN TOKEN
 

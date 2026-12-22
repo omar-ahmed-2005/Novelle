@@ -14,7 +14,9 @@ import { useLanguage } from "../../context/LanguageContext";
 import { useCart } from "../../context/CartContext";
 import "./ProductDetails.css";
 
-const API_URL = "http://localhost:5000/api/products";
+import { API_BASE } from "../../config/api";
+
+const API_URL = `${API_BASE}/api/products`;
 
 function ProductDetails() {
   const { id } = useParams();

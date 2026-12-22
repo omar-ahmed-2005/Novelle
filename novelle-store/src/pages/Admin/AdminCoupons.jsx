@@ -23,7 +23,9 @@ import {
 
 import { auth } from "../../firebase/firebase";
 
-const API_URL = "http://localhost:5000/api/coupons";
+import { API_BASE } from "../../config/api";
+
+const API_URL = `${API_BASE}/api/coupons`;
 
 const initialForm = {
   code: "",

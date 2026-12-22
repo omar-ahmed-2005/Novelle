@@ -18,7 +18,9 @@ import { useCart } from "../../context/CartContext";
 
 import "./Checkout.css";
 
-const API_URL = "http://localhost:5000/api";
+import { API_BASE } from "../../config/api";
+
+const API_URL = `${API_BASE}/api`;
 const WHATSAPP_NUMBER = "201222638586";
 const DEPOSIT_AMOUNT = 100;
 
