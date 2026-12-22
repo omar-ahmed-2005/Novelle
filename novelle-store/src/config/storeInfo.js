@@ -5,11 +5,11 @@
 
 export const storeInfo = {
   // TODO: حط رقم التليفون الحقيقي
-  phone: "[رقم التليفون]",
+  phone: "[01222638586]",
   // TODO: حط رقم الواتساب بصيغة دولية من غير + (مثال: 2010xxxxxxxx)
-  whatsapp: "",
+  whatsapp: "[01222638586]",
   // TODO: حط الإيميل الحقيقي
-  email: "[الإيميل]",
+  email: "[novellestore2027@gmail.com]",
   // مواعيد خدمة العملاء
   workingHoursAr: "كل يوم من 10 الصبح لـ 10 بالليل",
   workingHoursEn: "Daily, 10 AM to 10 PM",
