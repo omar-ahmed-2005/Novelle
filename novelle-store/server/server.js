@@ -9,6 +9,9 @@ const adminRouter = require("./admin");
 const productRouter = require("./productRoutes");
 const couponRouter = require("./couponRoutes");
 const shippingRouter = require("./shippingRoutes");
+const accountRouter = require("./accountRoutes");
+const newsletterRouter = require("./newsletterRoutes");
+const collectionRouter = require("./collectionRoutes");
 
 const app = express();
 
@@ -53,7 +56,7 @@ app.use(
 // MIDDLEWARE
 // =========================
 
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "2mb" }));
 
 // =========================
 // HOME ROUTE
@@ -107,6 +110,12 @@ app.use("/api/coupons", couponRouter);
 app.use("/api/shipping", shippingRouter);
 
 app.use("/api/admin/shipping", shippingRouter);
+
+app.use("/api/account", accountRouter);
+
+app.use("/api/newsletter", newsletterRouter);
+
+app.use("/api/collections", collectionRouter);
 
 // =========================
 // START SERVER

@@ -66,6 +66,19 @@ export function Contact() {
         </div>
 
         <div className="info-card">
+          <h3>Facebook / Instagram</h3>
+          <p>
+            <a href={storeInfo.facebook} target="_blank" rel="noreferrer">Facebook</a>
+            {" · "}
+            <a href={storeInfo.instagram} target="_blank" rel="noreferrer">Instagram</a>
+            {" · "}
+            <a href={storeInfo.whatsappChannel} target="_blank" rel="noreferrer">
+              {isArabic ? "قناة الواتساب" : "WhatsApp Channel"}
+            </a>
+          </p>
+        </div>
+
+        <div className="info-card">
           <h3>{isArabic ? "مواعيد خدمة العملاء" : "Customer Service Hours"}</h3>
           <p>{isArabic ? storeInfo.workingHoursAr : storeInfo.workingHoursEn}</p>
         </div>
@@ -108,8 +121,9 @@ export function Shipping() {
           </p>
           <h2>تكلفة الشحن</h2>
           <p>
-            تكلفة الشحن بتتحسب حسب المحافظة وبتظهرلك بوضوح في صفحة إتمام
-            الطلب قبل ما تأكد، من غير أي مصاريف مخفية.
+            تكلفة الشحن بتتحسب حسب المحافظة (من 50 جنيه للشرقية لحد 100
+            جنيه للمحافظات البعيدة) وبتظهرلك بوضوح في صفحة إتمام الطلب
+            قبل ما تأكد، من غير أي مصاريف مخفية.
           </p>
           <h2>الدفع عند الاستلام</h2>
           <p>
@@ -132,8 +146,9 @@ export function Shipping() {
           </p>
           <h2>Shipping Cost</h2>
           <p>
-            Shipping cost depends on your governorate and is shown clearly at
-            checkout before you confirm — no hidden fees.
+            Shipping cost depends on your governorate (50 EGP for Sharqia up
+            to 100 EGP for far governorates) and is shown clearly at checkout
+            before you confirm — no hidden fees.
           </p>
           <h2>Cash on Delivery</h2>
           <p>

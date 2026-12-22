@@ -1,6 +1,7 @@
 const express = require("express");
 const { db } = require("./firebaseAdmin");
 const verifyAdmin = require("./middleware/adminAuth");
+const { mergeShippingZones } = require("./governorates");
 
 const router = express.Router();
 
@@ -29,10 +30,13 @@ router.get("/", async (req, res) => {
 
     const snapshot = await shippingCollection.get();
 
-    let zones = snapshot.docs.map((doc) => ({
+    const storedZones = snapshot.docs.map((doc) => ({
       id: doc.id,
       ...doc.data(),
     }));
+
+    // كل محافظات مصر موجودة بالأسعار الافتراضية، واللي الأدمن عدّله يكسب
+    let zones = mergeShippingZones(storedZones);
 
     // PUBLIC CHECKOUT: ACTIVE ZONES ONLY
     if (!adminRoute) {
@@ -157,7 +161,7 @@ router.patch("/:id", verifyAdmin, async (req, res) => {
     const zoneRef = shippingCollection.doc(id);
     const zoneSnapshot = await zoneRef.get();
 
-    if (!zoneSnapshot.exists) {
+    if (!zoneSnapshot.exists && !id.startsWith("default-")) {
       return res.status(404).json({
         success: false,
         message: "Shipping zone not found",
@@ -259,7 +263,29 @@ router.patch("/:id", verifyAdmin, async (req, res) => {
 
     updates.updatedAt = new Date();
 
-    await zoneRef.update(updates);
+    if (zoneSnapshot.exists) {
+      await zoneRef.update(updates);
+    } else {
+      // تعديل سعر افتراضي لأول مرة: بيتحفظ كمنطقة حقيقية في Firestore
+      const { defaultZoneFor } = require("./governorates");
+      const governorateName =
+        updates.governorate ||
+        id.replace("default-", "").replace(/-/g, " ");
+      const fallback =
+        defaultZoneFor(
+          governorateName.replace(/\b\w/g, (c) => c.toUpperCase())
+        ) || {};
+      await zoneRef.set({
+        governorate: fallback.governorate || governorateName,
+        governorateAr: fallback.governorateAr || "",
+        cost: fallback.cost ?? 0,
+        deliveryDays: fallback.deliveryDays ?? 3,
+        active: true,
+        notes: "",
+        ...updates,
+        createdAt: new Date(),
+      });
+    }
 
     const updatedSnapshot = await zoneRef.get();
 

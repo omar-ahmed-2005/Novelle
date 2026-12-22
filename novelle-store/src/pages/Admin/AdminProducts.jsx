@@ -378,7 +378,52 @@ export default function AdminProducts() {
     }
   };
 
-  // Hide or Activate Product
+  // Upload a product photo from the device. The photo is resized and
+  // compressed in the browser, then stored with the product itself,
+  // so no external image hosting is needed.
+  const handleImageFile = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setError("الملف ده مش صورة. اختار صورة JPG أو PNG.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => setError("معرفتش أقرأ الصورة، جرّب صورة تانية.");
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => setError("معرفتش أقرأ الصورة، جرّب صورة تانية.");
+      img.onload = () => {
+        const maxSide = 1000;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        let dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+        if (dataUrl.length > 750000) {
+          dataUrl = canvas.toDataURL("image/jpeg", 0.6);
+        }
+        if (dataUrl.length > 750000) {
+          setError("الصورة كبيرة أوي حتى بعد الضغط، جرّب صورة أصغر.");
+          return;
+        }
+
+        setError("");
+        setForm((previous) => ({ ...previous, image: dataUrl }));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
   const deleteProduct = async (product) => {
     if (
       !window.confirm(
@@ -1258,14 +1303,58 @@ export default function AdminProducts() {
                 </div>
 
                 <div className="product-form-group full">
-                  <label>Product Image URL</label>
-                  <input
-                    type="url"
-                    name="image"
-                    value={form.image}
-                    onChange={handleChange}
-                    placeholder="https://example.com/image.jpg"
-                  />
+                  <label>صورة المنتج</label>
+                  {form.image ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 14,
+                      }}
+                    >
+                      <img
+                        src={form.image}
+                        alt="صورة المنتج"
+                        style={{
+                          width: 90,
+                          height: 90,
+                          objectFit: "cover",
+                          borderRadius: 10,
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="products-btn"
+                        onClick={() =>
+                          setForm((previous) => ({
+                            ...previous,
+                            image: "",
+                          }))
+                        }
+                      >
+                        شيل الصورة
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageFile}
+                      />
+                      <small style={{ color: "#aaa" }}>
+                        ارفع صورة من جهازك على طول، هتتضغط لوحدها.
+                        أو الصق لينك صورة جاهز تحت.
+                      </small>
+                      <input
+                        type="text"
+                        name="image"
+                        value={form.image}
+                        onChange={handleChange}
+                        placeholder="https://example.com/image.jpg"
+                      />
+                    </>
+                  )}
                 </div>
 
                 <div className="product-form-group full">

@@ -19,6 +19,7 @@ import { useCart } from "../../context/CartContext";
 import "./Checkout.css";
 
 import { API_BASE } from "../../config/api";
+import { useAuth } from "../../context/auth-context";
 
 const API_URL = `${API_BASE}/api`;
 const WHATSAPP_NUMBER = "201222638586";
@@ -69,6 +70,7 @@ function Checkout() {
   } = useCart();
 
   const isArabic = language === "AR";
+  const { user, profile } = useAuth();
 
   // CUSTOMER FORM
   const [formData, setFormData] = useState({
@@ -107,6 +109,20 @@ function Checkout() {
       return `chk-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
     }
   });
+
+  // تعبئة بيانات العميل المسجل تلقائيًا
+  const [prefilledUid, setPrefilledUid] = useState(null);
+  if (profile && prefilledUid !== profile.uid) {
+    setPrefilledUid(profile.uid);
+    setFormData((prev) => ({
+      ...prev,
+      fullName: prev.fullName || profile.name || "",
+      phone: prev.phone || profile.phone || "",
+      email: prev.email || profile.email || "",
+      governorate: prev.governorate || profile.governorate || "",
+      address: prev.address || profile.address || "",
+    }));
+  }
 
   // =========================
   // FETCH SHIPPING ZONES
@@ -320,6 +336,9 @@ NOVELLE
 
     // VALIDATE PRODUCT CODES
     const invalidProduct = cartItems.some((item) => {
+      if (item.type === "collection" || item.collectionId) {
+        return typeof item.collectionId !== "string" || !item.collectionId;
+      }
       const productCode = item.productCode || item.id;
 
       return (
@@ -355,11 +374,19 @@ NOVELLE
           address: formData.address.trim(),
         },
 
-        items: cartItems.map((item) => ({
-          productCode: item.productCode || item.id,
-          sizeId: item.sizeId || null,
-          quantity: Number(item.quantity),
-        })),
+        items: cartItems.map((item) =>
+          item.type === "collection" || item.collectionId
+            ? {
+                type: "collection",
+                collectionId: item.collectionId,
+                quantity: Number(item.quantity),
+              }
+            : {
+                productCode: item.productCode || item.id,
+                sizeId: item.sizeId || null,
+                quantity: Number(item.quantity),
+              }
+        ),
 
         paymentMethod,
 
@@ -370,13 +397,15 @@ NOVELLE
         idempotencyKey,
       };
 
-      // SEND ORDER
+      // SEND ORDER (مع توكن الحساب لو مسجل، عشان الطلب يتربط ببروفايله)
+      const authToken = user ? await user.getIdToken().catch(() => null) : null;
       const response = await fetch(`${API_URL}/orders`, {
         method: "POST",
 
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": idempotencyKey,
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
         },
 
         body: JSON.stringify(orderData),

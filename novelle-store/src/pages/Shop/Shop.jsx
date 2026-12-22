@@ -68,6 +68,10 @@ function Shop() {
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("featured");
 
+  // فلتر الخصم من بانر "دلع نفسك": /shop?discount=30
+  const minDiscount = Number(searchParams.get("discount") || 0);
+  const [shuffleSeed] = useState(() => Math.random());
+
   // FETCH PRODUCTS FROM FIRESTORE API
   useEffect(() => {
     const fetchProducts = async () => {
@@ -158,8 +162,12 @@ function Shop() {
       categoryPath
     );
 
+    const matchesDiscount =
+      !minDiscount || Number(product.discount || 0) >= minDiscount;
+
     return (
       matchesCategory &&
+      matchesDiscount &&
       (matchesCode ||
         matchesName ||
         matchesCategoryName ||
@@ -168,7 +176,16 @@ function Shop() {
   });
 
   // SORT PRODUCTS
-  if (sortBy === "price-low") {
+  if (minDiscount && sortBy === "featured") {
+    // ترتيب عشوائي ثابت طول الزيارة لمنتجات الخصم
+    filteredProducts = filteredProducts
+      .map((product, index) => ({
+        product,
+        key: Math.sin(shuffleSeed * 1000 + index * 7919),
+      }))
+      .sort((a, b) => a.key - b.key)
+      .map(({ product }) => product);
+  } else if (sortBy === "price-low") {
     filteredProducts.sort((a, b) => a.price - b.price);
   } else if (sortBy === "price-high") {
     filteredProducts.sort((a, b) => b.price - a.price);
@@ -196,11 +213,15 @@ function Shop() {
           </span>
 
           <h1>
-            {currentNode
-              ? categoryLabel(currentNode, isArabic)
-              : isArabic
-                ? "متجرنا"
-                : "Our Collection"}
+            {minDiscount
+              ? isArabic
+                ? `خصومات ${minDiscount}% وأكتر`
+                : `${minDiscount}% OFF and more`
+              : currentNode
+                ? categoryLabel(currentNode, isArabic)
+                : isArabic
+                  ? "متجرنا"
+                  : "Our Collection"}
           </h1>
 
           <p>
@@ -525,9 +546,13 @@ function Shop() {
             </h2>
 
             <p>
-              {isArabic
-                ? "جرب البحث بكلمات أخرى أو باستخدام كود المنتج."
-                : "Try another search term or Product ID."}
+              {minDiscount
+                ? isArabic
+                  ? `مفيش منتجات عليها خصم ${minDiscount}% دلوقتي، شوف كل المنتجات أو استنى العرض الجاي.`
+                  : `No products with ${minDiscount}% discount right now.`
+                : isArabic
+                  ? "جرب البحث بكلمات أخرى أو باستخدام كود المنتج."
+                  : "Try another search term or Product ID."}
             </p>
 
             <button

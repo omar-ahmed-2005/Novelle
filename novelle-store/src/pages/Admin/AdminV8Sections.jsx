@@ -1,0 +1,557 @@
+import { useCallback, useEffect, useState } from "react";
+import { API_BASE } from "../../config/api";
+import { governorates, governorateLabel } from "../../data/governorates";
+
+// سيكشنز الداشبورد الجديدة في v8: الحسابات المسجلة + المجموعات.
+// ملحوظة: الباسوردات مش بتظهر هنا أبدًا، Firebase ماسكها مشفرة.
+
+const box = {
+  background: "#222",
+  border: "1px solid #383838",
+  borderRadius: 14,
+  padding: 20,
+  marginBottom: 20,
+};
+const input = {
+  padding: "10px 12px",
+  borderRadius: 9,
+  border: "1px solid #414141",
+  background: "#191919",
+  color: "#f7f5f2",
+  fontFamily: "inherit",
+};
+const btn = {
+  padding: "9px 16px",
+  borderRadius: 9,
+  border: "none",
+  background: "#8b2635",
+  color: "#fff",
+  fontWeight: 700,
+  cursor: "pointer",
+  fontFamily: "inherit",
+};
+const ghostBtn = { ...btn, background: "#333" };
+const dangerBtn = { ...btn, background: "#b3261e" };
+
+const fmtDate = (value) =>
+  value ? new Date(value).toLocaleString("ar-EG") : "-";
+
+export function AccountsSection({ getAdminToken }) {
+  const [accounts, setAccounts] = useState([]);
+  const [subscribers, setSubscribers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [govFilter, setGovFilter] = useState("all");
+  const [offer, setOffer] = useState({ subject: "", message: "" });
+  const [sending, setSending] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const token = await getAdminToken();
+      if (!token) return;
+      const response = await fetch(`${API_BASE}/api/admin/accounts`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Error");
+      setAccounts(data.accounts || []);
+      setSubscribers(data.subscribers || []);
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [getAdminToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await getAdminToken();
+        if (!token || cancelled) return;
+        const response = await fetch(`${API_BASE}/api/admin/accounts`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await response.json();
+        if (cancelled) return;
+        if (!response.ok || !data.success) throw new Error(data.message || "Error");
+        setAccounts(data.accounts || []);
+        setSubscribers(data.subscribers || []);
+      } catch (err) {
+        if (!cancelled) setMessage(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [getAdminToken]);
+
+  const act = async (url, options, successMessage) => {
+    try {
+      const token = await getAdminToken();
+      const response = await fetch(url, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          ...(options?.headers || {}),
+        },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Error");
+      setMessage(data.message || successMessage);
+      await load();
+      return data;
+    } catch (err) {
+      setMessage(err.message);
+      return null;
+    }
+  };
+
+  const toggleBan = (account) =>
+    act(
+      `${API_BASE}/api/admin/accounts/${account.uid}/ban`,
+      { method: "PATCH", body: JSON.stringify({ banned: !account.banned }) },
+      "تم"
+    );
+
+  const deleteAccount = (account) => {
+    if (!window.confirm(`متأكد إنك عاوز تحذف حساب ${account.email} نهائيًا؟`)) return;
+    act(`${API_BASE}/api/admin/accounts/${account.uid}`, { method: "DELETE" }, "اتحذف");
+  };
+
+  const sendOffer = async (e) => {
+    e.preventDefault();
+    setSending(true);
+    await act(
+      `${API_BASE}/api/admin/send-offer`,
+      { method: "POST", body: JSON.stringify(offer) },
+      "اتبعت"
+    );
+    setSending(false);
+  };
+
+  const filtered = accounts.filter((a) => {
+    const q = search.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      (a.name || "").toLowerCase().includes(q) ||
+      (a.email || "").toLowerCase().includes(q) ||
+      (a.phone || "").includes(q);
+    const matchesStatus =
+      statusFilter === "all" ||
+      (statusFilter === "banned" ? a.banned : !a.banned);
+    const matchesGov = govFilter === "all" || a.governorate === govFilter;
+    return matchesSearch && matchesStatus && matchesGov;
+  });
+
+  return (
+    <div dir="rtl">
+      <div className="admin-heading">
+        <h1>الحسابات المسجلة</h1>
+        <p>
+          كل عميل سجل حساب بيظهر هنا على طول: إيميله وموبايله ومحافظته
+          وعنوانه وعدد طلباته. الباسوردات مش بتتخزن ولا بتظهر هنا —
+          Firebase ماسكها مشفرة، وانت تقدر توقف أو تحذف أي حساب.
+        </p>
+      </div>
+
+      {message && <div style={{ ...box, color: "#e6c98a" }}>{message}</div>}
+
+      <div style={{ ...box, display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <input
+          style={{ ...input, flex: 2, minWidth: 200 }}
+          placeholder="ابحث بالاسم أو الإيميل أو الموبايل..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select style={input} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="all">كل الحالات</option>
+          <option value="active">شغال</option>
+          <option value="banned">موقوف (بان)</option>
+        </select>
+        <select style={input} value={govFilter} onChange={(e) => setGovFilter(e.target.value)}>
+          <option value="all">كل المحافظات</option>
+          {governorates.map((g) => (
+            <option key={g.value} value={g.value}>{g.labelAr}</option>
+          ))}
+        </select>
+        <button style={ghostBtn} onClick={load}>تحديث</button>
+      </div>
+
+      <div style={box}>
+        <h3>العملاء ({filtered.length} من {accounts.length})</h3>
+        {loading ? (
+          <p>جاري التحميل...</p>
+        ) : filtered.length === 0 ? (
+          <p>مفيش حسابات مطابقة.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+              <thead>
+                <tr style={{ textAlign: "right", color: "#b9b0b0" }}>
+                  <th style={{ padding: 8 }}>الاسم</th>
+                  <th style={{ padding: 8 }}>الإيميل</th>
+                  <th style={{ padding: 8 }}>الموبايل</th>
+                  <th style={{ padding: 8 }}>المحافظة / العنوان</th>
+                  <th style={{ padding: 8 }}>سجل</th>
+                  <th style={{ padding: 8 }}>آخر دخول</th>
+                  <th style={{ padding: 8 }}>طلبات</th>
+                  <th style={{ padding: 8 }}>الحالة</th>
+                  <th style={{ padding: 8 }}>إجراءات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((a) => (
+                  <tr key={a.uid} style={{ borderTop: "1px solid #383838" }}>
+                    <td style={{ padding: 8 }}>
+                      {a.photo && (
+                        <img src={a.photo} alt="" style={{ width: 28, height: 28, borderRadius: "50%", verticalAlign: "middle", marginInlineEnd: 6 }} />
+                      )}
+                      {a.name || "-"}
+                    </td>
+                    <td style={{ padding: 8 }} dir="ltr">{a.email}</td>
+                    <td style={{ padding: 8 }} dir="ltr">{a.phone || "-"}</td>
+                    <td style={{ padding: 8 }}>
+                      {governorateLabel(a.governorate) || "-"}
+                      {a.address ? ` — ${a.address}` : ""}
+                    </td>
+                    <td style={{ padding: 8 }}>{fmtDate(a.createdAt)}</td>
+                    <td style={{ padding: 8 }}>{fmtDate(a.lastLoginAt)}</td>
+                    <td style={{ padding: 8 }}>{a.ordersCount}</td>
+                    <td style={{ padding: 8, color: a.banned ? "#e45b5b" : "#4caf80", fontWeight: 700 }}>
+                      {a.banned ? "موقوف" : "شغال"}
+                    </td>
+                    <td style={{ padding: 8, whiteSpace: "nowrap" }}>
+                      <button style={ghostBtn} onClick={() => toggleBan(a)}>
+                        {a.banned ? "شيل البان" : "بان"}
+                      </button>{" "}
+                      <button style={dangerBtn} onClick={() => deleteAccount(a)}>
+                        حذف نهائي
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div style={box}>
+        <h3>مشتركين النشرة «كن أول من يعرف» ({subscribers.length})</h3>
+        {subscribers.length === 0 ? (
+          <p>لسه محدش اشترك.</p>
+        ) : (
+          <ul style={{ lineHeight: 2 }}>
+            {subscribers.map((s) => (
+              <li key={s.email}>
+                <span dir="ltr">{s.email}</span> — {fmtDate(s.createdAt)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <form style={box} onSubmit={sendOffer}>
+        <h3>ابعت عرض بالإيميل لكل المسجلين</h3>
+        <p style={{ color: "#b9b0b0", lineHeight: 1.8 }}>
+          هيتبعت لكل الحسابات الشغالة + مشتركين النشرة. محتاج متغيرات
+          SMTP على Render الأول (موجودة في ملف CHANGES-V8-AR.md).
+        </p>
+        <input
+          style={{ ...input, width: "100%", marginBottom: 10 }}
+          placeholder="عنوان العرض، مثال: خصم 30% على براويز اللاعبين"
+          value={offer.subject}
+          onChange={(e) => setOffer({ ...offer, subject: e.target.value })}
+          required
+        />
+        <textarea
+          style={{ ...input, width: "100%", minHeight: 120, marginBottom: 10 }}
+          placeholder="نص العرض..."
+          value={offer.message}
+          onChange={(e) => setOffer({ ...offer, message: e.target.value })}
+          required
+        />
+        <button style={btn} disabled={sending}>
+          {sending ? "جاري الإرسال..." : "ابعت العرض للكل"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+const emptyCollection = {
+  nameAr: "",
+  name: "",
+  descriptionAr: "",
+  description: "",
+  image: "",
+  productCodes: "",
+  bundlePrice: "",
+  active: true,
+};
+
+export function CollectionsSection({ getAdminToken }) {
+  const [collections, setCollections] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [form, setForm] = useState(emptyCollection);
+  const [editingId, setEditingId] = useState(null);
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const token = await getAdminToken();
+      if (!token) return;
+      const headers = { Authorization: `Bearer ${token}` };
+      const [colRes, prodRes] = await Promise.all([
+        fetch(`${API_BASE}/api/collections/admin/all`, { headers }),
+        fetch(`${API_BASE}/api/products/admin/all`, { headers }),
+      ]);
+      const colData = await colRes.json();
+      const prodData = await prodRes.json();
+      setCollections(colData.collections || []);
+      setProducts(prodData.products || []);
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [getAdminToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await getAdminToken();
+        if (!token || cancelled) return;
+        const headers = { Authorization: `Bearer ${token}` };
+        const [colRes, prodRes] = await Promise.all([
+          fetch(`${API_BASE}/api/collections/admin/all`, { headers }),
+          fetch(`${API_BASE}/api/products/admin/all`, { headers }),
+        ]);
+        const colData = await colRes.json();
+        const prodData = await prodRes.json();
+        if (cancelled) return;
+        setCollections(colData.collections || []);
+        setProducts(prodData.products || []);
+      } catch (err) {
+        if (!cancelled) setMessage(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [getAdminToken]);
+
+  const selectedCodes = form.productCodes
+    .split(/[,\s]+/)
+    .filter(Boolean)
+    .map((c) => c.toUpperCase());
+
+  const toggleCode = (code) => {
+    const next = selectedCodes.includes(code)
+      ? selectedCodes.filter((c) => c !== code)
+      : [...selectedCodes, code];
+    setForm({ ...form, productCodes: next.join(", ") });
+  };
+
+  const handleImage = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 1000;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        setForm((f) => ({ ...f, image: canvas.toDataURL("image/jpeg", 0.82) }));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      const token = await getAdminToken();
+      const url = editingId
+        ? `${API_BASE}/api/collections/${editingId}`
+        : `${API_BASE}/api/collections`;
+      const response = await fetch(url, {
+        method: editingId ? "PATCH" : "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ...form, bundlePrice: Number(form.bundlePrice) }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Error");
+      setMessage(editingId ? "المجموعة اتعدلت ✅" : "المجموعة اتعملت ✅");
+      setForm(emptyCollection);
+      setEditingId(null);
+      await load();
+    } catch (err) {
+      setMessage(err.message);
+    }
+  };
+
+  const edit = (collection) => {
+    setEditingId(collection.id);
+    setForm({
+      nameAr: collection.nameAr || "",
+      name: collection.name || "",
+      descriptionAr: collection.descriptionAr || "",
+      description: collection.description || "",
+      image: collection.image || "",
+      productCodes: (collection.productCodes || []).join(", "),
+      bundlePrice: collection.bundlePrice || "",
+      active: collection.active === true,
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const remove = async (collection) => {
+    if (!window.confirm(`متأكد إنك عاوز تحذف مجموعة «${collection.nameAr || collection.name}»؟`)) return;
+    try {
+      const token = await getAdminToken();
+      const response = await fetch(`${API_BASE}/api/collections/${collection.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Error");
+      setMessage("المجموعة اتحذفت.");
+      await load();
+    } catch (err) {
+      setMessage(err.message);
+    }
+  };
+
+  return (
+    <div dir="rtl">
+      <div className="admin-heading">
+        <h1>المجموعات (Collections)</h1>
+        <p>
+          اعمل مجموعة من كذا منتج بسعر حنين لو العميل خدها كلها مع بعض.
+          المجموعات دلوقتي للمنتجات من غير مقاسات بس.
+        </p>
+      </div>
+
+      {message && <div style={{ ...box, color: "#e6c98a" }}>{message}</div>}
+
+      <form style={box} onSubmit={submit}>
+        <h3>{editingId ? "تعديل مجموعة" : "مجموعة جديدة"}</h3>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <input style={input} placeholder="اسم المجموعة بالعربي" value={form.nameAr} onChange={(e) => setForm({ ...form, nameAr: e.target.value })} required />
+          <input style={input} placeholder="Collection name (English)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <input style={input} placeholder="وصف بالعربي" value={form.descriptionAr} onChange={(e) => setForm({ ...form, descriptionAr: e.target.value })} />
+          <input style={input} placeholder="Description (English)" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          <input style={input} type="number" min="1" placeholder="سعر المجموعة كلها (جنيه)" value={form.bundlePrice} onChange={(e) => setForm({ ...form, bundlePrice: e.target.value })} required />
+          <input style={input} placeholder="لينك صورة (أو ارفع من تحت)" value={form.image?.startsWith("data:") ? "" : form.image} onChange={(e) => setForm({ ...form, image: e.target.value })} />
+        </div>
+        <div style={{ margin: "12px 0" }}>
+          <input type="file" accept="image/*" onChange={handleImage} />
+          {form.image && (
+            <img src={form.image} alt="" style={{ width: 90, height: 90, objectFit: "cover", borderRadius: 10, display: "block", marginTop: 8 }} />
+          )}
+        </div>
+        <p style={{ color: "#b9b0b0" }}>اختار منتجات المجموعة (منتجين على الأقل):</p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+          {products.map((p) => {
+            const hasSizes = Array.isArray(p.sizes) && p.sizes.length > 0;
+            const selected = selectedCodes.includes(p.productCode);
+            return (
+              <button
+                type="button"
+                key={p.productCode}
+                disabled={hasSizes}
+                title={hasSizes ? "المنتج ده له مقاسات" : ""}
+                onClick={() => toggleCode(p.productCode)}
+                style={{
+                  ...ghostBtn,
+                  background: selected ? "#8b2635" : "#333",
+                  opacity: hasSizes ? 0.4 : 1,
+                }}
+              >
+                {p.productCode} — {p.nameAr || p.name}
+                {hasSizes ? " (مقاسات)" : ""}
+              </button>
+            );
+          })}
+        </div>
+        <input
+          style={{ ...input, width: "100%", marginBottom: 12 }}
+          placeholder="أو اكتب أكواد المنتجات مفصولة بفواصل: NVL-0009, NVL-0010"
+          value={form.productCodes}
+          onChange={(e) => setForm({ ...form, productCodes: e.target.value })}
+          required
+        />
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
+          <input
+            type="checkbox"
+            checked={form.active}
+            onChange={(e) => setForm({ ...form, active: e.target.checked })}
+          />
+          ظاهرة للعملاء
+        </label>
+        <button style={btn}>{editingId ? "حفظ التعديل" : "إنشاء المجموعة"}</button>
+        {editingId && (
+          <button
+            type="button"
+            style={{ ...ghostBtn, marginInlineStart: 8 }}
+            onClick={() => { setEditingId(null); setForm(emptyCollection); }}
+          >
+            إلغاء
+          </button>
+        )}
+      </form>
+
+      <div style={box}>
+        <h3>المجموعات الحالية ({collections.length})</h3>
+        {loading ? (
+          <p>جاري التحميل...</p>
+        ) : collections.length === 0 ? (
+          <p>لسه مفيش مجموعات.</p>
+        ) : (
+          collections.map((c) => (
+            <div
+              key={c.id}
+              style={{
+                display: "flex", justifyContent: "space-between", gap: 12,
+                flexWrap: "wrap", borderTop: "1px solid #383838", padding: "14px 0",
+              }}
+            >
+              <div>
+                <strong>{c.nameAr || c.name}</strong>{" "}
+                <span style={{ color: c.active ? "#4caf80" : "#e45b5b" }}>
+                  {c.active ? "ظاهرة" : "مخفية"}
+                </span>
+                <div style={{ color: "#b9b0b0", lineHeight: 1.9 }}>
+                  المنتجات: {(c.productCodes || []).join("، ")} · سعر المجموعة: {c.bundlePrice} ج.م
+                  {c.originalTotal ? ` · لوحدهم: ${c.originalTotal} ج.م` : ""}
+                  {c.savings ? ` · العميل يوفر ${c.savings} ج.م` : ""}
+                </div>
+              </div>
+              <div>
+                <button style={ghostBtn} onClick={() => edit(c)}>تعديل</button>{" "}
+                <button style={dangerBtn} onClick={() => remove(c)}>حذف</button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,15 +1,15 @@
 // ============================================================
-// بيانات المتجر — عدّل القيم اللي بين القوسين دي ببياناتك الحقيقية
-// دي بتظهر في صفحة "تواصل معنا" وصفحات الشحن والاسترجاع والأسئلة.
+// بيانات المتجر — دي بتظهر في صفحة "تواصل معنا" وصفحات الشحن
+// والاسترجاع والأسئلة. عدّل القيم هنا بس، من غير أقواس [].
 // ============================================================
 
 export const storeInfo = {
-  // TODO: حط رقم التليفون الحقيقي
-  phone: "[01222638586]",
-  // TODO: حط رقم الواتساب بصيغة دولية من غير + (مثال: 2010xxxxxxxx)
-  whatsapp: "[01222638586]",
-  // TODO: حط الإيميل الحقيقي
-  email: "[novellestore2027@gmail.com]",
+  // رقم التليفون زي ما يظهر للعميل
+  phone: "01222638586",
+  // رقم الواتساب بصيغة دولية من غير + ومن غير الصفر الأول
+  whatsapp: "201222638586",
+  // إيميل المتجر
+  email: "novellestore2027@gmail.com",
   // مواعيد خدمة العملاء
   workingHoursAr: "كل يوم من 10 الصبح لـ 10 بالليل",
   workingHoursEn: "Daily, 10 AM to 10 PM",
@@ -17,5 +17,9 @@ export const storeInfo = {
   shippingDaysAr: "من 2 لـ 5 أيام عمل حسب المحافظة",
   shippingDaysEn: "2 to 5 business days depending on the governorate",
   // مدة الاسترجاع/الاستبدال (بالأيام من الاستلام)
-  returnsDays: 14,
+  returnsDays: 3,
+  // حسابات المتجر الرسمية
+  facebook: "https://www.facebook.com/share/1E1w6EvBr9/",
+  instagram: "https://www.instagram.com/novelle_store_2027",
+  whatsappChannel: "https://whatsapp.com/channel/0029VbE9XDJ7dmeRKxoG0y09",
 };

@@ -252,7 +252,7 @@ function Cart() {
                   key={lineKey}
                 >
                   <Link
-                    to={`/products/${productId}`}
+                    to={item.type === "collection" ? "/collections" : `/products/${productId}`}
                     className="cart-item-image"
                   >
                     <img
@@ -270,11 +270,15 @@ function Cart() {
                       className="cart-item-code"
                       dir="ltr"
                     >
-                      {productId}
+                      {item.type === "collection"
+                        ? isArabic
+                          ? "مجموعة"
+                          : "Collection"
+                        : productId}
                     </span>
 
                     <Link
-                      to={`/products/${productId}`}
+                      to={item.type === "collection" ? "/collections" : `/products/${productId}`}
                       className="cart-item-name"
                     >
                       {isArabic

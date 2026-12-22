@@ -1,5 +1,6 @@
 import { useLanguage } from "../../../context/LanguageContext";
 import "./Footer.css";
+import { storeInfo } from "../../../config/storeInfo";
 
 function Footer() {
   const { t } = useLanguage();
@@ -23,7 +24,8 @@ function Footer() {
           <h3>{t("quickLinks")}</h3>
 
           <a href="/">{t("home")}</a>
-          <a href="/products">{t("shop")}</a>
+          <a href="/shop">{t("shop")}</a>
+          <a href="/collections">{t("collections")}</a>
           <a href="/about">{t("about")}</a>
           <a href="/contact">{t("contact")}</a>
         </div>
@@ -42,23 +44,32 @@ function Footer() {
         <div className="footer-contact">
           <h3>{t("stayConnected")}</h3>
 
-          <a href="#" target="_blank" rel="noreferrer">
+          <a href={storeInfo.instagram} target="_blank" rel="noreferrer">
             Instagram
           </a>
 
-          <a href="#" target="_blank" rel="noreferrer">
+          <a href={storeInfo.facebook} target="_blank" rel="noreferrer">
             Facebook
           </a>
 
-          <a href="#" target="_blank" rel="noreferrer">
+          <a
+            href={`https://wa.me/${storeInfo.whatsapp}`}
+            target="_blank"
+            rel="noreferrer"
+          >
             WhatsApp
           </a>
 
-          <a href="mailto:info@novelle.com">
-            {t("email")}
+          <a href={`mailto:${storeInfo.email}`}>
+            {storeInfo.email}
           </a>
 
-          <a href="#" className="community-link">
+          <a
+            href={storeInfo.whatsappChannel}
+            target="_blank"
+            rel="noreferrer"
+            className="community-link"
+          >
             {t("joinCommunity")} ↗
           </a>
         </div>

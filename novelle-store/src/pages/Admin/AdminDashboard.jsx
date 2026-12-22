@@ -30,6 +30,7 @@ import {
 import { auth } from "../../firebase/firebase";
 
 import { API_BASE } from "../../config/api";
+import { AccountsSection, CollectionsSection } from "./AdminV8Sections";
 
 const API_URL = `${API_BASE}/api/admin`;
 const SHIPPING_API = `${API_BASE}/api/admin/shipping`;
@@ -47,6 +48,8 @@ const navigation = [
   { id: "orders", label: "Orders", icon: ShoppingBag },
   { id: "products", label: "Products", icon: Package },
   { id: "customers", label: "Customers", icon: Users },
+  { id: "accounts", label: "الحسابات المسجلة", icon: Users },
+  { id: "collections", label: "المجموعات", icon: Package },
   { id: "coupons", label: "Coupons", icon: TicketPercent },
   { id: "shipping", label: "Shipping", icon: Truck },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
@@ -295,6 +298,8 @@ export default function AdminDashboard() {
     dashboard: "Dashboard Overview",
     orders: "Orders Management",
     customers: "Customers Management",
+    accounts: "الحسابات المسجلة",
+    collections: "المجموعات",
     shipping: "Shipping Management",
     analytics: "Store Analytics",
     settings: "Store Settings",
@@ -1007,6 +1012,16 @@ export default function AdminDashboard() {
                 formatDate={formatDate}
               />
             </>
+          )}
+
+          {/* الحسابات المسجلة */}
+          {activeSection === "accounts" && (
+            <AccountsSection getAdminToken={getAdminToken} />
+          )}
+
+          {/* المجموعات */}
+          {activeSection === "collections" && (
+            <CollectionsSection getAdminToken={getAdminToken} />
           )}
 
           {/* SHIPPING */}

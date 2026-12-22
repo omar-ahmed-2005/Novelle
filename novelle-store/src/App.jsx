@@ -7,6 +7,7 @@ import {
 } from "react-router-dom";
 
 import { CartProvider } from "./context/CartContext";
+import { AuthProvider } from "./context/AuthContext";
 
 import Layout from "./components/Layout/Layout";
 
@@ -17,6 +18,9 @@ import ProductDetails from "./pages/ProductDetails/ProductDetails";
 import Cart from "./pages/Cart/Cart";
 import Checkout from "./pages/Checkout/Checkout";
 import NotFound from "./pages/NotFound/NotFound";
+import { Login, Register } from "./pages/Auth/Auth";
+import Profile from "./pages/Profile/Profile";
+import Collections from "./pages/Collections/Collections";
 import {
   Contact,
   Shipping,
@@ -48,6 +52,7 @@ function ScrollToTop() {
 
 function App() {
   return (
+    <AuthProvider>
     <CartProvider>
       <BrowserRouter>
         <ScrollToTop />
@@ -66,6 +71,11 @@ function App() {
               path="/products/:id"
               element={<ProductDetails />}
             />
+
+            <Route path="/collections" element={<Collections />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/profile" element={<Profile />} />
 
             <Route path="/cart" element={<Cart />} />
             <Route path="/checkout" element={<Checkout />} />
@@ -107,6 +117,7 @@ function App() {
         </Routes>
       </BrowserRouter>
     </CartProvider>
+    </AuthProvider>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import {
   Search,
@@ -9,11 +9,18 @@ import {
   Sun,
   Moon,
   Globe,
-  UserRound
+  UserRound,
+  MoreVertical,
+  Package,
+  Settings,
+  LogOut,
+  LogIn,
+  UserPlus
 } from "lucide-react";
 
 import { useLanguage } from "../../../context/LanguageContext";
 import { useCart } from "../../../context/CartContext";
+import { useAuth } from "../../../context/auth-context";
 
 import "./Navbar.css";
 
@@ -23,8 +30,12 @@ function Navbar() {
   );
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const navigate = useNavigate();
+  const { user, profile, logout } = useAuth();
 
   const { language, toggleLanguage, t } = useLanguage();
+  const isArabic = language === "AR";
 
   const { cartCount } = useCart();
 
@@ -61,7 +72,7 @@ function Navbar() {
             {t("shop")}
           </Link>
 
-          <Link to="/shop" onClick={() => setMenuOpen(false)}>
+          <Link to="/collections" onClick={() => setMenuOpen(false)}>
             {t("collections")}
           </Link>
 
@@ -82,9 +93,60 @@ function Navbar() {
             <Search />
           </button>
 
-          <button className="navbar-icon" aria-label="Account">
-            <UserRound />
-          </button>
+          {/* الحساب: تلات نقط على الشمال فيها البروفايل والطلبات والإعدادات */}
+          <div className="navbar-account">
+            <button
+              className="navbar-icon"
+              aria-label={isArabic ? "حسابي" : "My account"}
+              onClick={() => setAccountOpen((v) => !v)}
+            >
+              {profile?.photo ? (
+                <img className="navbar-avatar" src={profile.photo} alt="" />
+              ) : (
+                <UserRound />
+              )}
+              <MoreVertical size={15} />
+            </button>
+            {accountOpen && (
+              <div className="account-dropdown">
+                {user ? (
+                  <>
+                    <div className="account-dropdown-head">
+                      <strong>{profile?.name || user.displayName || (isArabic ? "حسابي" : "My account")}</strong>
+                      <small dir="ltr">{user.email}</small>
+                    </div>
+                    <Link to="/profile?tab=info" onClick={() => setAccountOpen(false)}>
+                      <UserRound size={16} /> {isArabic ? "البروفايل" : "Profile"}
+                    </Link>
+                    <Link to="/profile?tab=orders" onClick={() => setAccountOpen(false)}>
+                      <Package size={16} /> {isArabic ? "طلباتي وتتبعها" : "My orders"}
+                    </Link>
+                    <Link to="/profile?tab=settings" onClick={() => setAccountOpen(false)}>
+                      <Settings size={16} /> {isArabic ? "الإعدادات" : "Settings"}
+                    </Link>
+                    <button
+                      onClick={async () => {
+                        setAccountOpen(false);
+                        await logout();
+                        navigate("/");
+                      }}
+                    >
+                      <LogOut size={16} /> {isArabic ? "تسجيل خروج" : "Log out"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <Link to="/login" onClick={() => setAccountOpen(false)}>
+                      <LogIn size={16} /> {isArabic ? "سجل دخول" : "Log in"}
+                    </Link>
+                    <Link to="/register" onClick={() => setAccountOpen(false)}>
+                      <UserPlus size={16} /> {isArabic ? "اعمل حساب" : "Create account"}
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* SHOPPING CART */}
           <Link

@@ -1,5 +1,5 @@
 const express = require("express");
-const { db } = require("./firebaseAdmin");
+const { db, auth } = require("./firebaseAdmin");
 const verifyAdmin = require("./middleware/adminAuth");
 const { applyStockDelta } = require("./sizes");
 
@@ -99,6 +99,17 @@ router.patch("/orders/:id/status", verifyAdmin, async (req, res) => {
       const linesByProduct = new Map();
       if (shouldRestoreStock || shouldReserveStock) {
         for (const item of items) {
+          // سطر مجموعة: المخزون بيرجع لكل منتج جواها
+          if (item.type === "collection" && Array.isArray(item.includedProductCodes)) {
+            for (const code of item.includedProductCodes) {
+              if (!linesByProduct.has(code)) linesByProduct.set(code, []);
+              linesByProduct.get(code).push({
+                sizeId: null,
+                quantity: Number(item.quantity || 0),
+              });
+            }
+            continue;
+          }
           const code = item.productCode || item.id;
           if (!code) continue;
           if (!linesByProduct.has(code)) linesByProduct.set(code, []);
@@ -260,6 +271,166 @@ router.patch("/orders/:id/deposit", verifyAdmin, async (req, res) => {
       success: false,
       message: "Failed to update deposit status",
     });
+  }
+});
+
+// =========================
+// الحسابات المسجلة + النشرة + إرسال العروض
+// ملحوظة أمان: الباسوردات مش بتتخزن ولا بتظهر هنا أبدًا،
+// Firebase Auth هو اللي ماسكها مشفرة. الأدمن يقدر يوقف/يحذف الحساب بس.
+// =========================
+
+const toIsoDate = (v) =>
+  v?.toDate ? v.toDate().toISOString() : v ? new Date(v).toISOString() : null;
+
+router.get("/accounts", verifyAdmin, async (req, res) => {
+  try {
+    const [usersSnap, subsSnap, ordersSnap] = await Promise.all([
+      db.collection("users").get(),
+      db.collection("newsletterSubscribers").get(),
+      db.collection("orders").get(),
+    ]);
+    const orderCounts = new Map();
+    for (const doc of ordersSnap.docs) {
+      const uid = doc.data().customerUid;
+      if (uid) orderCounts.set(uid, (orderCounts.get(uid) || 0) + 1);
+    }
+    const accounts = usersSnap.docs.map((doc) => {
+      const u = doc.data();
+      return {
+        uid: doc.id,
+        name: u.name || "",
+        email: u.email || "",
+        phone: u.phone || "",
+        governorate: u.governorate || "",
+        address: u.address || "",
+        photo: u.photo || "",
+        banned: u.banned === true,
+        createdAt: toIsoDate(u.createdAt),
+        lastLoginAt: toIsoDate(u.lastLoginAt),
+        ordersCount: orderCounts.get(doc.id) || 0,
+      };
+    });
+    accounts.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    const subscribers = subsSnap.docs.map((doc) => ({
+      email: doc.data().email || "",
+      createdAt: toIsoDate(doc.data().createdAt),
+    }));
+    return res.json({
+      success: true,
+      accounts,
+      subscribers,
+      counts: { accounts: accounts.length, subscribers: subscribers.length },
+    });
+  } catch (error) {
+    console.error("Admin accounts error:", error);
+    return res.status(500).json({ success: false, message: "حصلت مشكلة، جرّب تاني." });
+  }
+});
+
+// إيقاف/إلغاء إيقاف حساب (بان)
+router.patch("/accounts/:uid/ban", verifyAdmin, async (req, res) => {
+  try {
+    const banned = req.body?.banned === true;
+    const ref = db.collection("users").doc(req.params.uid);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      return res.status(404).json({ success: false, message: "الحساب مش موجود." });
+    }
+    await auth.updateUser(req.params.uid, { disabled: banned });
+    if (banned) await auth.revokeRefreshTokens(req.params.uid);
+    await ref.update({ banned, updatedAt: new Date() });
+    return res.json({
+      success: true,
+      message: banned ? "الحساب اتوقف." : "الإيقاف اتشال.",
+    });
+  } catch (error) {
+    console.error("Ban account error:", error);
+    return res.status(500).json({ success: false, message: "حصلت مشكلة، جرّب تاني." });
+  }
+});
+
+// حذف حساب نهائيًا
+router.delete("/accounts/:uid", verifyAdmin, async (req, res) => {
+  try {
+    await db.collection("users").doc(req.params.uid).delete();
+    try {
+      await auth.deleteUser(req.params.uid);
+    } catch (e) {
+      if (e.code !== "auth/user-not-found") throw e;
+    }
+    return res.json({ success: true, message: "الحساب اتحذف نهائيًا." });
+  } catch (error) {
+    console.error("Admin delete account error:", error);
+    return res.status(500).json({ success: false, message: "حصلت مشكلة، جرّب تاني." });
+  }
+});
+
+// إرسال إيميل عرض لكل الحسابات + مشتركين النشرة.
+// محتاج متغيرات SMTP على Render: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
+router.post("/send-offer", verifyAdmin, async (req, res) => {
+  try {
+    const subject = typeof req.body?.subject === "string" ? req.body.subject.trim().slice(0, 150) : "";
+    const message = typeof req.body?.message === "string" ? req.body.message.trim().slice(0, 5000) : "";
+    if (!subject || !message) {
+      return res.status(400).json({ success: false, message: "اكتب عنوان ونص العرض." });
+    }
+    const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
+    if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
+      return res.status(503).json({
+        success: false,
+        code: "SMTP_NOT_CONFIGURED",
+        message: "إرسال الإيميلات لسه مش متفعل: ضيف متغيرات SMTP_HOST وSMTP_USER وSMTP_PASS على Render الأول.",
+      });
+    }
+    const [usersSnap, subsSnap] = await Promise.all([
+      db.collection("users").get(),
+      db.collection("newsletterSubscribers").get(),
+    ]);
+    const emails = new Set();
+    for (const doc of usersSnap.docs) {
+      const u = doc.data();
+      if (u.email && u.banned !== true) emails.add(u.email.toLowerCase());
+    }
+    for (const doc of subsSnap.docs) {
+      if (doc.data().email) emails.add(doc.data().email.toLowerCase());
+    }
+    if (emails.size === 0) {
+      return res.status(400).json({ success: false, message: "مفيش إيميلات مسجلة لسه." });
+    }
+    const nodemailer = require("nodemailer");
+    const transporter = nodemailer.createTransport({
+      host: SMTP_HOST,
+      port: Number(SMTP_PORT || 587),
+      secure: Number(SMTP_PORT || 587) === 465,
+      auth: { user: SMTP_USER, pass: SMTP_PASS },
+    });
+    const from = SMTP_FROM || SMTP_USER;
+    let sent = 0;
+    const failed = [];
+    for (const email of emails) {
+      try {
+        await transporter.sendMail({
+          from: `NOVELLE <${from}>`,
+          to: email,
+          subject,
+          text: message,
+          html: `<div dir="rtl" style="font-family:Arial,sans-serif;line-height:1.8">${message.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/\n/g,"<br>")}</div>`,
+        });
+        sent += 1;
+      } catch {
+        failed.push(email);
+      }
+    }
+    return res.json({
+      success: true,
+      message: `اتبعت العرض لـ ${sent} إيميل${failed.length ? ` وفشل مع ${failed.length}` : ""}.`,
+      sent,
+      failed: failed.length,
+    });
+  } catch (error) {
+    console.error("Send offer error:", error);
+    return res.status(500).json({ success: false, message: "حصلت مشكلة في الإرسال، جرّب تاني." });
   }
 });
 

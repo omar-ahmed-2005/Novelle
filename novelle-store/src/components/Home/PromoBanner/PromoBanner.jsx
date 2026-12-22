@@ -35,7 +35,7 @@ function PromoBanner() {
             : "Explore our exclusive collection and enjoy limited-time offers."}
         </p>
 
-        <Link to="/products" className="promo-banner-button">
+        <Link to="/shop?discount=30" className="promo-banner-button">
           {isArabic ? "تسوق العروض" : "SHOP OFFERS"}
 
           {isArabic ? (

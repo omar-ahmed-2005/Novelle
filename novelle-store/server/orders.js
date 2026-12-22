@@ -7,6 +7,8 @@ const {
   hasSizes,
   applyStockDelta,
 } = require("./sizes");
+const { optionalCustomer } = require("./middleware/customerAuth");
+const { defaultZoneFor } = require("./governorates");
 
 const router = express.Router();
 
@@ -15,6 +17,7 @@ const couponsRef = db.collection("coupons");
 const shippingRef = db.collection("shippingZones");
 const ordersRef = db.collection("orders");
 const idempotencyRef = db.collection("orderIdempotency");
+const collectionsRef = db.collection("collections");
 
 const DEPOSIT_AMOUNT = 100;
 
@@ -83,7 +86,7 @@ async function existingOrderResponse(res, orderId) {
 }
 
 // CREATE NEW ORDER
-router.post("/", createOrderLimiter, async (req, res) => {
+router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
   try {
     const { customer, items, paymentMethod, notes, couponCode } = req.body;
 
@@ -164,7 +167,37 @@ router.post("/", createOrderLimiter, async (req, res) => {
       });
     }
 
-    const mergedItems = mergeOrderItems(items);
+    // سطور المجموعات (bundles) لوحدها، وباقي السطور منتجات عادية
+    const collectionLines = [];
+    const productLines = [];
+    for (const item of items) {
+      if (item?.type === "collection" || item?.collectionId) {
+        const quantity = Number(item?.quantity);
+        if (
+          typeof item.collectionId !== "string" ||
+          !/^[A-Za-z0-9_-]{1,64}$/.test(item.collectionId) ||
+          !Number.isInteger(quantity) ||
+          quantity < 1 ||
+          quantity > 20
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "بيانات المجموعة مش سليمة.",
+          });
+        }
+        const existing = collectionLines.find(
+          (line) => line.collectionId === item.collectionId
+        );
+        if (existing) existing.quantity += quantity;
+        else collectionLines.push({ collectionId: item.collectionId, quantity });
+      } else {
+        productLines.push(item);
+      }
+    }
+
+    const mergedItems = productLines.length
+      ? mergeOrderItems(productLines)
+      : [];
 
     if (!mergedItems) {
       return res.status(400).json({
@@ -181,15 +214,24 @@ router.post("/", createOrderLimiter, async (req, res) => {
       .limit(1)
       .get();
 
-    if (shippingSnapshot.empty) {
+    // لو المحافظة مش متسجلة في Firestore، السعر الافتراضي بيشتغل
+    const fallbackZone = shippingSnapshot.empty
+      ? defaultZoneFor(governorate)
+      : null;
+
+    if (shippingSnapshot.empty && !fallbackZone) {
       return res.status(400).json({
         success: false,
         message: "Shipping is not available for this governorate",
       });
     }
 
-    const shippingZoneDoc = shippingSnapshot.docs[0];
-    const shippingZone = shippingZoneDoc.data();
+    const shippingZoneDoc = shippingSnapshot.empty
+      ? { id: fallbackZone.id }
+      : shippingSnapshot.docs[0];
+    const shippingZone = shippingSnapshot.empty
+      ? fallbackZone
+      : shippingSnapshot.docs[0].data();
 
     if (shippingZone.active !== true) {
       return res.status(400).json({
@@ -270,6 +312,25 @@ router.post("/", createOrderLimiter, async (req, res) => {
         item,
         doc: productDocsByCode.get(item.productCode),
       }));
+
+      // قراءة المجموعات ومنتجاتها
+      const collectionDocs = [];
+      for (const line of collectionLines) {
+        const doc = await transaction.get(
+          collectionsRef.doc(line.collectionId)
+        );
+        collectionDocs.push({ line, doc });
+        if (doc.exists) {
+          for (const code of doc.data().productCodes || []) {
+            if (!productDocsByCode.has(code)) {
+              productDocsByCode.set(
+                code,
+                await transaction.get(productsRef.doc(code))
+              );
+            }
+          }
+        }
+      }
 
       let couponRef = null;
       let coupon = null;
@@ -403,6 +464,86 @@ router.post("/", createOrderLimiter, async (req, res) => {
         });
       }
 
+      // --- فحص المجموعات: السعر من Firestore، والمخزون من كل منتج جواها ---
+      for (const { line, doc } of collectionDocs) {
+        if (!doc.exists || doc.data().active !== true) {
+          throw new OrderError(
+            "COLLECTION_UNAVAILABLE",
+            "المجموعة دي مش متاحة حاليًا.",
+            { collectionId: line.collectionId }
+          );
+        }
+        const collection = doc.data();
+        const codes = Array.isArray(collection.productCodes)
+          ? collection.productCodes
+          : [];
+        for (const code of codes) {
+          const productDoc = productDocsByCode.get(code);
+          if (!productDoc?.exists) {
+            throw new OrderError(
+              "PRODUCT_NOT_FOUND",
+              `منتج من المجموعة (${code}) مش موجود.`,
+              { productCode: code }
+            );
+          }
+          const product = productDoc.data();
+          const displayName = product.nameAr || product.name || code;
+          if (product.active !== true) {
+            throw new OrderError(
+              "PRODUCT_UNAVAILABLE",
+              `المنتج ${displayName} مش متاح حاليًا.`,
+              { productCode: code }
+            );
+          }
+          if (hasSizes(product)) {
+            throw new OrderError(
+              "COLLECTION_SIZED_PRODUCT",
+              `المنتج ${displayName} بقى له مقاسات ومش هينفع يتباع ضمن مجموعة.`,
+              { productCode: code }
+            );
+          }
+          // المخزون المطلوب = كمية المجموعة + أي كمية من نفس المنتج لوحده في الطلب
+          const standaloneQty = mergedItems
+            .filter((i) => i.productCode === code)
+            .reduce((sum, i) => sum + i.quantity, 0);
+          const needed = line.quantity + standaloneQty;
+          const stock = Number(product.stock ?? 0);
+          if (!Number.isFinite(stock) || stock < needed) {
+            throw new OrderError(
+              "INSUFFICIENT_STOCK",
+              `الكمية المتاحة من ${displayName} مش مكفية للمجموعة.`,
+              { productCode: code, available: Math.max(0, Math.floor(stock || 0)) }
+            );
+          }
+        }
+        const bundlePrice = Number(collection.bundlePrice);
+        if (!Number.isFinite(bundlePrice) || bundlePrice <= 0) {
+          throw new OrderError(
+            "INVALID_PRICE",
+            "سعر المجموعة مش سليم.",
+            { collectionId: line.collectionId }
+          );
+        }
+        const itemTotal = Number((bundlePrice * line.quantity).toFixed(2));
+        subtotal += itemTotal;
+        verifiedItems.push({
+          type: "collection",
+          id: `COL-${line.collectionId}`,
+          productCode: `COL-${line.collectionId}`,
+          collectionId: line.collectionId,
+          includedProductCodes: codes,
+          name: collection.name || "",
+          nameAr: collection.nameAr || "",
+          sizeId: null,
+          sizeLabel: null,
+          originalPrice: bundlePrice,
+          discount: 0,
+          price: bundlePrice,
+          quantity: line.quantity,
+          total: itemTotal,
+        });
+      }
+
       subtotal = Number(subtotal.toFixed(2));
 
       // --- الكوبون ---
@@ -484,6 +625,16 @@ router.post("/", createOrderLimiter, async (req, res) => {
         }
         linesByProduct.get(item.productCode).push(item);
       }
+      for (const { line, doc } of collectionDocs) {
+        for (const code of doc.data().productCodes || []) {
+          if (!linesByProduct.has(code)) linesByProduct.set(code, []);
+          linesByProduct.get(code).push({
+            productCode: code,
+            sizeId: null,
+            quantity: line.quantity,
+          });
+        }
+      }
 
       for (const [productCode, lines] of linesByProduct) {
         const doc = productDocsByCode.get(productCode);
@@ -512,14 +663,15 @@ router.post("/", createOrderLimiter, async (req, res) => {
           fullName: customer.fullName.trim(),
           phone: customer.phone,
           email:
-            typeof customer.email === "string"
+            typeof customer.email === "string" && customer.email.trim()
               ? customer.email.trim()
-              : "",
+              : req.customer?.email || "",
           governorate,
           city: customer.city.trim(),
           address: customer.address.trim(),
         },
         items: verifiedItems,
+        customerUid: req.customer?.uid || null,
         paymentMethod,
         notes:
           typeof notes === "string" ? notes.trim().slice(0, 1000) : "",
