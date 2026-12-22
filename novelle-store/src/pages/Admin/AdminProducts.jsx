@@ -42,6 +42,8 @@ const initialForm = {
   stock: "0",
   discount: "0",
   image: "",
+  isBestSeller: false,
+  isNew: false,
 };
 
 export default function AdminProducts() {
@@ -160,11 +162,11 @@ export default function AdminProducts() {
 
   // Handle Form Changes
   const handleChange = (e) => {
-    const { name, value } = e.target;
+    const { name, value, type, checked } = e.target;
 
     setForm((previous) => ({
       ...previous,
-      [name]: value,
+      [name]: type === "checkbox" ? checked : value,
     }));
   };
 
@@ -209,6 +211,8 @@ export default function AdminProducts() {
       stock: String(product.stock ?? 0),
       discount: String(product.discount ?? 0),
       image: product.image || "",
+      isBestSeller: product.isBestSeller === true,
+      isNew: product.isNew === true,
     });
 
     setError("");
@@ -240,6 +244,8 @@ export default function AdminProducts() {
         stock: Number(form.stock),
         discount: Number(form.discount),
         image: form.image.trim(),
+        isBestSeller: form.isBestSeller === true,
+        isNew: form.isNew === true,
       };
 
       const isEditing = Boolean(editingProduct);
@@ -987,6 +993,30 @@ export default function AdminProducts() {
                     step="1"
                     required
                   />
+                </div>
+
+                <div className="product-form-group">
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="isBestSeller"
+                      checked={form.isBestSeller}
+                      onChange={handleChange}
+                    />{" "}
+                    يظهر في عروض الصفحة الرئيسية
+                  </label>
+                </div>
+
+                <div className="product-form-group">
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="isNew"
+                      checked={form.isNew}
+                      onChange={handleChange}
+                    />{" "}
+                    يظهر في أحدث الإضافات
+                  </label>
                 </div>
 
                 <div className="product-form-group full">

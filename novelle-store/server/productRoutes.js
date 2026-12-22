@@ -77,6 +77,8 @@ router.post("/", verifyAdmin, async (req, res) => {
       description,
       descriptionAr,
       active,
+      isBestSeller,
+      isNew,
     } = req.body;
 
     // مسار التصنيف: ["frames", "religious", "quran"] — ولو ما اتبعتش
@@ -137,7 +139,9 @@ router.post("/", verifyAdmin, async (req, res) => {
         image: image || "",
         description: description || "",
         descriptionAr: descriptionAr || "",
-        active: active !== undefined ? Boolean(active) : true,
+        active: active !== undefined ? active === true : true,
+        isBestSeller: isBestSeller === true,
+        isNew: isNew === true,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -228,6 +232,8 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
       "description",
       "descriptionAr",
       "active",
+      "isBestSeller",
+      "isNew",
     ];
 
     const updates = {};
@@ -301,6 +307,12 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
           success: false,
           message: "Invalid stock",
         });
+      }
+    }
+
+    for (const field of ["active", "isBestSeller", "isNew"]) {
+      if (updates[field] !== undefined) {
+        updates[field] = updates[field] === true;
       }
     }
 
