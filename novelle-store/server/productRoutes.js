@@ -398,7 +398,7 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
   }
 });
 
-// DELETE PRODUCT - ADMIN (SOFT DELETE)
+// DELETE PRODUCT - ADMIN (PERMANENT DELETE)
 router.delete("/:productCode", verifyAdmin, async (req, res) => {
   try {
     const { productCode } = req.params;
@@ -413,14 +413,11 @@ router.delete("/:productCode", verifyAdmin, async (req, res) => {
       });
     }
 
-    await productRef.update({
-      active: false,
-      updatedAt: new Date().toISOString(),
-    });
+    await productRef.delete();
 
     return res.status(200).json({
       success: true,
-      message: "Product deactivated successfully",
+      message: "Product deleted successfully",
     });
   } catch (error) {
     console.error("Delete Product Error:", error);

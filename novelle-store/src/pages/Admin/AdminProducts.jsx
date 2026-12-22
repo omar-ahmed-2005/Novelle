@@ -18,6 +18,7 @@ import {
   X,
   Save,
   ArrowLeft,
+  Trash2,
 } from "lucide-react";
 
 import { auth } from "../../firebase/firebase";
@@ -378,6 +379,45 @@ export default function AdminProducts() {
   };
 
   // Hide or Activate Product
+  const deleteProduct = async (product) => {
+    if (
+      !window.confirm(
+        `متأكد إنك عاوز تحذف "${product.nameAr || product.name}" نهائيًا؟ الحذف ده مش هيتراجع فيه.`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      setError("");
+      setSuccess("");
+
+      const token = await getAdminToken();
+
+      if (!token) return;
+
+      const response = await fetch(`${API_URL}/${product.productCode}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to delete product");
+      }
+
+      setProducts((previous) =>
+        previous.filter((item) => item.productCode !== product.productCode)
+      );
+      setSuccess("تم حذف المنتج نهائيًا.");
+    } catch (err) {
+      setError(err.message || "حصلت مشكلة أثناء حذف المنتج.");
+    }
+  };
+
   const toggleProductStatus = async (product) => {
     const action = product.active ? "hide" : "activate";
 
@@ -645,6 +685,11 @@ export default function AdminProducts() {
 
         .product-icon-btn:hover {
           background: #641e2b;
+        }
+
+        .product-delete-btn {
+          color: #ff8585;
+          border-color: rgba(228,91,91,.45);
         }
 
         .products-message {
@@ -974,6 +1019,14 @@ export default function AdminProducts() {
                           ) : (
                             <Eye size={15} />
                           )}
+                        </button>
+
+                        <button
+                          className="product-icon-btn product-delete-btn"
+                          title="حذف المنتج نهائيًا"
+                          onClick={() => deleteProduct(product)}
+                        >
+                          <Trash2 size={15} />
                         </button>
                       </div>
                     </td>
