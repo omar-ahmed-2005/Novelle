@@ -235,6 +235,7 @@ function Cart() {
           <div className="cart-items-list">
             {cartItems.map((item) => {
               const productId = getProductId(item);
+              const lineKey = item.cartKey || productId;
 
               const originalPrice = Number(
                 item.originalPrice ?? item.oldPrice ?? item.price
@@ -248,7 +249,7 @@ function Cart() {
               return (
                 <div
                   className="cart-item"
-                  key={productId}
+                  key={lineKey}
                 >
                   <Link
                     to={`/products/${productId}`}
@@ -281,6 +282,13 @@ function Cart() {
                         : item.name}
                     </Link>
 
+                    {item.sizeLabel && (
+                      <span className="cart-item-size">
+                        {isArabic ? "المقاس:" : "Size:"}{" "}
+                        {item.sizeLabel}
+                      </span>
+                    )}
+
                     <span className="cart-item-price">
                       {formatPrice(currentPrice)}
                     </span>
@@ -304,7 +312,7 @@ function Cart() {
                         type="button"
                         onClick={() =>
                           updateQuantity(
-                            productId,
+                            lineKey,
                             item.quantity - 1
                           )
                         }
@@ -320,7 +328,7 @@ function Cart() {
                         type="button"
                         onClick={() =>
                           updateQuantity(
-                            productId,
+                            lineKey,
                             item.quantity + 1
                           )
                         }
@@ -346,7 +354,7 @@ function Cart() {
                       type="button"
                       className="cart-remove-button"
                       onClick={() =>
-                        removeFromCart(productId)
+                        removeFromCart(lineKey)
                       }
                       aria-label="Remove product"
                     >

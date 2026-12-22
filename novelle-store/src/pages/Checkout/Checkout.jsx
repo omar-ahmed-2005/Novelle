@@ -222,6 +222,7 @@ function Checkout() {
       return (
         `${index + 1}. ${item.name || item.nameAr || item.productCode}\n` +
         `Code: ${item.productCode}\n` +
+        (item.sizeLabel ? `Size: ${item.sizeLabel}\n` : "") +
         `Quantity: ${item.quantity}\n` +
         `Price: ${formatPrice(item.price)}\n` +
         `Total: ${formatPrice(item.total)}`
@@ -356,6 +357,7 @@ NOVELLE
 
         items: cartItems.map((item) => ({
           productCode: item.productCode || item.id,
+          sizeId: item.sizeId || null,
           quantity: Number(item.quantity),
         })),
 
@@ -910,7 +912,7 @@ NOVELLE
             {cartItems.map((item) => (
               <div
                 className="checkout-product"
-                key={item.productCode || item.id}
+                key={item.cartKey || item.productCode || item.id}
               >
 
                 <img
@@ -927,6 +929,12 @@ NOVELLE
                   <span dir="ltr">
                     {item.productCode || item.id}
                   </span>
+
+                  {item.sizeLabel && (
+                    <small>
+                      {isArabic ? "المقاس:" : "Size:"} {item.sizeLabel}
+                    </small>
+                  )}
 
                   <small>
                     {isArabic ? "الكمية:" : "Qty:"} {item.quantity}

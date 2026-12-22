@@ -5,6 +5,29 @@ import {
   useState,
 } from "react";
 
+import { cartLineKey } from "../utils/productSizes";
+
+// تطبيع سطر سلة محفوظ: السطور القديمة من غير مقاس بتفضل شغالة،
+// وكل سطر بياخد cartKey = المنتج + المقاس.
+function normalizeCartItem(item) {
+  if (!item || typeof item !== "object") return null;
+
+  const productId = item.productCode || item.id;
+  if (!productId) return null;
+
+  const sizeId = item.sizeId || null;
+
+  return {
+    ...item,
+    id: productId,
+    productCode: productId,
+    sizeId,
+    sizeLabel: item.sizeLabel || null,
+    cartKey: item.cartKey || cartLineKey(productId, sizeId),
+    quantity: Math.max(1, Number(item.quantity) || 1),
+  };
+}
+
 const CartContext = createContext();
 
 export function CartProvider({ children }) {
@@ -12,7 +35,10 @@ export function CartProvider({ children }) {
   const [cartItems, setCartItems] = useState(() => {
     try {
       const savedCart = localStorage.getItem("novelle-cart");
-      return savedCart ? JSON.parse(savedCart) : [];
+      const parsed = savedCart ? JSON.parse(savedCart) : [];
+      return Array.isArray(parsed)
+        ? parsed.map(normalizeCartItem).filter(Boolean)
+        : [];
     } catch (error) {
       console.error("Failed to load cart:", error);
       return [];
@@ -86,16 +112,27 @@ export function CartProvider({ children }) {
 
     if (maxQuantity < 1) return;
 
+    // هوية السطر: المنتج + المقاس، فنفس البرواز بمقاسين = سطرين
+    const sizeId = product.sizeId || null;
+    const lineKey = cartLineKey(productId, sizeId);
+
     setCartItems((prev) => {
       const existingProduct = prev.find(
-        (item) => (item.id || item.productCode) === productId
+        (item) =>
+          (item.cartKey ||
+            cartLineKey(item.id || item.productCode, item.sizeId)) ===
+          lineKey
       );
 
       if (existingProduct) {
         return prev.map((item) =>
-          (item.id || item.productCode) === productId
+          (item.cartKey ||
+            cartLineKey(item.id || item.productCode, item.sizeId)) ===
+          lineKey
             ? {
                 ...item,
+                price: product.price ?? item.price,
+                oldPrice: product.oldPrice ?? item.oldPrice,
                 stock: product.stock ?? item.stock,
                 quantity: Math.min(
                   item.quantity + quantity,
@@ -111,6 +148,10 @@ export function CartProvider({ children }) {
         {
           ...product,
           id: productId,
+          productCode: productId,
+          sizeId,
+          sizeLabel: product.sizeLabel || null,
+          cartKey: lineKey,
           quantity: Math.min(quantity, maxQuantity),
         },
       ];
@@ -119,19 +160,22 @@ export function CartProvider({ children }) {
     removeCoupon();
   };
 
+  // مطابقة سطر السلة: بالـ cartKey (منتج + مقاس) أو بكود المنتج للسطور القديمة
+  const matchesLine = (item, lineId) =>
+    item.cartKey === lineId ||
+    (!item.sizeId && (item.id || item.productCode) === lineId);
+
   // REMOVE FROM CART
-  const removeFromCart = (productId) => {
+  const removeFromCart = (lineId) => {
     setCartItems((prev) =>
-      prev.filter(
-        (item) => (item.id || item.productCode) !== productId
-      )
+      prev.filter((item) => !matchesLine(item, lineId))
     );
 
     removeCoupon();
   };
 
   // UPDATE QUANTITY
-  const updateQuantity = (productId, quantity) => {
+  const updateQuantity = (lineId, quantity) => {
     const newQuantity = Number(quantity);
 
     if (!Number.isInteger(newQuantity) || newQuantity < 1) {
@@ -140,7 +184,7 @@ export function CartProvider({ children }) {
 
     setCartItems((prev) =>
       prev.map((item) => {
-        if ((item.id || item.productCode) !== productId) return item;
+        if (!matchesLine(item, lineId)) return item;
         const stock = Number(item.stock);
         const capped =
           Number.isFinite(stock) && stock >= 1

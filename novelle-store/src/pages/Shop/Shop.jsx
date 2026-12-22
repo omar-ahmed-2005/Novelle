@@ -18,6 +18,10 @@ import {
 import "./Shop.css";
 
 import { API_BASE } from "../../config/api";
+import {
+  sizePricesVary,
+  isProductOutOfStock,
+} from "../../utils/productSizes";
 
 const API_URL = `${API_BASE}/api/products`;
 
@@ -445,6 +449,12 @@ function Shop() {
                       </span>
                     )}
 
+                    {isProductOutOfStock(product) && (
+                      <span className="shop-product-out-of-stock">
+                        {isArabic ? "خلص من المخزون" : "Out of stock"}
+                      </span>
+                    )}
+
                     <span className="shop-product-arrow">
                       {isArabic ? (
                         <ArrowUpLeft size={18} />
@@ -477,6 +487,8 @@ function Shop() {
                     <div className="shop-product-pricing">
 
                       <span className="shop-product-current-price">
+                        {sizePricesVary(product) &&
+                          (isArabic ? "يبدأ من " : "From ")}
                         {product.price.toLocaleString("en-EG")}{" "}
                         {isArabic ? "ج.م" : "EGP"}
                       </span>

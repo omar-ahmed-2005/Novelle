@@ -12,6 +12,7 @@ import {
 
 import { useLanguage } from "../../context/LanguageContext";
 import { useCart } from "../../context/CartContext";
+import { getSizes } from "../../utils/productSizes";
 import "./ProductDetails.css";
 
 import { API_BASE } from "../../config/api";
@@ -26,6 +27,7 @@ function ProductDetails() {
   const isArabic = language === "AR";
 
   const [product, setProduct] = useState(null);
+  const [selectedSizeId, setSelectedSizeId] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -63,18 +65,18 @@ function ProductDetails() {
           throw new Error("Product not found.");
         }
 
-        const originalPrice = Number(productData.price || 0);
-        const discount = Number(productData.discount || 0);
-
-        const discountedPrice =
-          originalPrice - (originalPrice * discount) / 100;
-
         setProduct({
           ...productData,
           id: productData.productCode,
-          price: discountedPrice,
-          oldPrice: discount > 0 ? originalPrice : null,
         });
+
+        // اختيار أول مقاس متاح تلقائيًا (أو أول مقاس لو الكل خلص)
+        const sizes = getSizes(productData);
+        const firstAvailable =
+          sizes.find((size) => Number(size.stock) >= 1) || sizes[0];
+
+        setSelectedSizeId(firstAvailable ? firstAvailable.id : null);
+        setQuantity(1);
       } catch (err) {
         console.error("Product Details Error:", err);
         setError(err.message);
@@ -129,10 +131,29 @@ function ProductDetails() {
 
   const discount = Number(product.discount || 0);
 
-  // STOCK
-  const stock = Number(product.stock ?? 0);
+  // المقاسات: كل مقاس بسعره ومخزونه، والخصم بيطبق على سعر المقاس
+  const sizes = getSizes(product);
+  const selectedSize =
+    sizes.find((size) => size.id === selectedSizeId) || null;
+
+  const originalPrice = Number(
+    selectedSize ? selectedSize.price : product.price || 0
+  );
+  const currentPrice =
+    originalPrice - (originalPrice * discount) / 100;
+  const oldPrice = discount > 0 ? originalPrice : null;
+
+  // STOCK (مخزون المقاس المختار لو فيه مقاسات)
+  const stock = Number(
+    selectedSize ? selectedSize.stock ?? 0 : product.stock ?? 0
+  );
   const outOfStock = !Number.isFinite(stock) || stock < 1;
   const maxQuantity = outOfStock ? 1 : Math.floor(stock);
+
+  const handleSelectSize = (size) => {
+    setSelectedSizeId(size.id);
+    setQuantity(1);
+  };
 
   // QUANTITY
   const increaseQuantity = () => {
@@ -145,12 +166,31 @@ function ProductDetails() {
 
   // ADD TO CART
   const handleAddToCart = () => {
-    addToCart(product, quantity);
+    if (sizes.length > 0 && !selectedSize) {
+      alert(
+        isArabic
+          ? "اختار المقاس الأول."
+          : "Please choose a size first."
+      );
+      return;
+    }
+
+    addToCart(
+      {
+        ...product,
+        price: currentPrice,
+        oldPrice,
+        stock,
+        sizeId: selectedSize ? selectedSize.id : null,
+        sizeLabel: selectedSize ? selectedSize.label : null,
+      },
+      quantity
+    );
 
     alert(
       isArabic
-        ? `تمت إضافة ${name} إلى سلة التسوق بنجاح.`
-        : `${name} has been added to your cart successfully.`
+        ? `تمت إضافة ${name}${selectedSize ? ` مقاس ${selectedSize.label}` : ""} إلى سلة التسوق بنجاح.`
+        : `${name}${selectedSize ? ` (${selectedSize.label})` : ""} has been added to your cart successfully.`
     );
   };
 
@@ -235,13 +275,13 @@ function ProductDetails() {
           <div className="details-pricing">
 
             <span className="details-current-price">
-              {Number(product.price).toLocaleString("en-EG")}{" "}
+              {Number(currentPrice).toLocaleString("en-EG")}{" "}
               {isArabic ? "ج.م" : "EGP"}
             </span>
 
-            {product.oldPrice && (
+            {oldPrice && (
               <span className="details-old-price">
-                {Number(product.oldPrice).toLocaleString("en-EG")}{" "}
+                {Number(oldPrice).toLocaleString("en-EG")}{" "}
                 {isArabic ? "ج.م" : "EGP"}
               </span>
             )}
@@ -259,6 +299,53 @@ function ProductDetails() {
 
           <div className="details-divider" />
 
+          {/* SIZES */}
+
+          {sizes.length > 0 && (
+            <div className="product-sizes-section">
+              <span className="product-sizes-label">
+                {isArabic ? "المقاس" : "Size"}
+                {selectedSize && (
+                  <strong> — {selectedSize.label}</strong>
+                )}
+              </span>
+
+              <div className="product-size-options">
+                {sizes.map((size) => {
+                  const sizeStock = Number(size.stock ?? 0);
+                  const sizeOut = !Number.isFinite(sizeStock) || sizeStock < 1;
+                  const sizePrice =
+                    Number(size.price || 0) -
+                    (Number(size.price || 0) * discount) / 100;
+
+                  return (
+                    <button
+                      key={size.id}
+                      type="button"
+                      className={`product-size-option${
+                        selectedSize?.id === size.id ? " selected" : ""
+                      }${sizeOut ? " out-of-stock" : ""}`}
+                      onClick={() => handleSelectSize(size)}
+                      disabled={sizeOut}
+                      aria-pressed={selectedSize?.id === size.id}
+                    >
+                      <span className="product-size-name">
+                        {size.label}
+                      </span>
+                      <span className="product-size-price">
+                        {sizeOut
+                          ? isArabic
+                            ? "خلص"
+                            : "Out of stock"
+                          : `${sizePrice.toLocaleString("en-EG")} ${isArabic ? "ج.م" : "EGP"}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* AVAILABILITY */}
 
           <div className="product-availability">
@@ -267,7 +354,9 @@ function ProductDetails() {
             <span>
               {outOfStock
                 ? isArabic
-                  ? "خلص من المخزون"
+                  ? selectedSize
+                    ? `مقاس ${selectedSize.label} خلص من المخزون`
+                    : "خلص من المخزون"
                   : "Out of stock"
                 : stock <= 5
                   ? isArabic
@@ -341,7 +430,7 @@ function ProductDetails() {
             </span>
 
             <strong>
-              {(product.price * quantity).toLocaleString("en-EG")}{" "}
+              {(currentPrice * quantity).toLocaleString("en-EG")}{" "}
               {isArabic ? "ج.م" : "EGP"}
             </strong>
           </div>

@@ -1092,6 +1092,7 @@ export default function AdminDashboard() {
                 {(selectedOrder.items || []).map((item, index) => (
                   <li key={index}>
                     {item.name || item.nameAr || `Product ${item.id}`}
+                    {item.sizeLabel ? ` — مقاس ${item.sizeLabel}` : ""}
                     {" — "}
                     Qty: {item.quantity}
                     {" — "}

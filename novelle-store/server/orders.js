@@ -2,6 +2,11 @@ const express = require("express");
 const crypto = require("crypto");
 const { db } = require("./firebaseAdmin");
 const { createRateLimiter } = require("./rateLimit");
+const {
+  mergeOrderItems,
+  hasSizes,
+  applyStockDelta,
+} = require("./sizes");
 
 const router = express.Router();
 
@@ -43,37 +48,6 @@ class OrderError extends Error {
     this.code = code;
     this.extra = extra;
   }
-}
-
-// تجميع السطور المكررة لنفس المنتج قبل فحص المخزون
-function mergeItems(items) {
-  const merged = new Map();
-
-  for (const item of items) {
-    const productCode = item?.productCode || item?.id;
-    const quantity = Number(item?.quantity);
-
-    if (
-      typeof productCode !== "string" ||
-      !/^NVL-\d{4}$/.test(productCode) ||
-      !Number.isInteger(quantity) ||
-      quantity < 1 ||
-      quantity > 100
-    ) {
-      return null;
-    }
-
-    merged.set(productCode, (merged.get(productCode) || 0) + quantity);
-  }
-
-  for (const quantity of merged.values()) {
-    if (quantity > 100) return null;
-  }
-
-  return [...merged.entries()].map(([productCode, quantity]) => ({
-    productCode,
-    quantity,
-  }));
 }
 
 // رد الطلب الموجود أصلًا (idempotency) من غير ما نعمل طلب جديد
@@ -190,7 +164,7 @@ router.post("/", createOrderLimiter, async (req, res) => {
       });
     }
 
-    const mergedItems = mergeItems(items);
+    const mergedItems = mergeOrderItems(items);
 
     if (!mergedItems) {
       return res.status(400).json({
@@ -282,11 +256,20 @@ router.post("/", createOrderLimiter, async (req, res) => {
         }
       }
 
-      const productDocs = [];
+      // قراءة كل منتج مرة واحدة حتى لو الطلب فيه كذا مقاس منه
+      const productDocsByCode = new Map();
       for (const item of mergedItems) {
-        const doc = await transaction.get(productsRef.doc(item.productCode));
-        productDocs.push({ item, doc });
+        if (!productDocsByCode.has(item.productCode)) {
+          const doc = await transaction.get(
+            productsRef.doc(item.productCode)
+          );
+          productDocsByCode.set(item.productCode, doc);
+        }
       }
+      const productDocs = mergedItems.map((item) => ({
+        item,
+        doc: productDocsByCode.get(item.productCode),
+      }));
 
       let couponRef = null;
       let coupon = null;
@@ -324,7 +307,43 @@ router.post("/", createOrderLimiter, async (req, res) => {
           );
         }
 
-        const stock = Number(product.stock ?? 0);
+        // المقاس: لو المنتج له مقاسات، العميل لازم يختار مقاس موجود،
+        // والسعر والمخزون بييجوا من المقاس نفسه مش من المنتج ككل.
+        let selectedSize = null;
+
+        if (hasSizes(product)) {
+          if (!item.sizeId) {
+            throw new OrderError(
+              "SIZE_REQUIRED",
+              `اختار مقاس ${displayName} الأول.`,
+              { productCode: item.productCode }
+            );
+          }
+
+          selectedSize =
+            product.sizes.find((size) => size.id === item.sizeId) || null;
+
+          if (!selectedSize) {
+            throw new OrderError(
+              "SIZE_NOT_FOUND",
+              `المقاس اللي اخترته من ${displayName} مش متاح، اختار مقاس تاني.`,
+              { productCode: item.productCode, sizeId: item.sizeId }
+            );
+          }
+        } else if (item.sizeId) {
+          throw new OrderError(
+            "SIZE_NOT_FOUND",
+            `المقاس اللي اخترته من ${displayName} مش متاح، اختار مقاس تاني.`,
+            { productCode: item.productCode, sizeId: item.sizeId }
+          );
+        }
+
+        const stock = Number(
+          selectedSize ? selectedSize.stock ?? 0 : product.stock ?? 0
+        );
+        const sizeSuffix = selectedSize
+          ? ` مقاس ${selectedSize.label}`
+          : "";
 
         if (!Number.isFinite(stock) || stock < item.quantity) {
           const available = Number.isFinite(stock)
@@ -333,13 +352,19 @@ router.post("/", createOrderLimiter, async (req, res) => {
           throw new OrderError(
             "INSUFFICIENT_STOCK",
             available > 0
-              ? `الكمية المتاحة من ${displayName} هي ${available} بس.`
-              : `المنتج ${displayName} خلص من المخزون.`,
-            { productCode: item.productCode, available }
+              ? `الكمية المتاحة من ${displayName}${sizeSuffix} هي ${available} بس.`
+              : `المنتج ${displayName}${sizeSuffix} خلص من المخزون.`,
+            {
+              productCode: item.productCode,
+              sizeId: item.sizeId,
+              available,
+            }
           );
         }
 
-        const originalPrice = Number(product.price);
+        const originalPrice = Number(
+          selectedSize ? selectedSize.price : product.price
+        );
         const discount = Number(product.discount || 0);
 
         if (
@@ -368,6 +393,8 @@ router.post("/", createOrderLimiter, async (req, res) => {
           productCode: item.productCode,
           name: product.name || "",
           nameAr: product.nameAr || "",
+          sizeId: selectedSize ? selectedSize.id : null,
+          sizeLabel: selectedSize ? selectedSize.label : null,
           originalPrice,
           discount,
           price: finalPrice,
@@ -449,12 +476,35 @@ router.post("/", createOrderLimiter, async (req, res) => {
         Math.max(0, finalTotal - depositAmount).toFixed(2)
       );
 
-      // --- كتابات: خصم المخزون ---
-      for (const { item, doc } of productDocs) {
-        transaction.update(doc.ref, {
-          stock: Number(doc.data().stock ?? 0) - item.quantity,
+      // --- كتابات: خصم المخزون (كتابة واحدة لكل منتج، شاملة مقاساته) ---
+      const linesByProduct = new Map();
+      for (const item of mergedItems) {
+        if (!linesByProduct.has(item.productCode)) {
+          linesByProduct.set(item.productCode, []);
+        }
+        linesByProduct.get(item.productCode).push(item);
+      }
+
+      for (const [productCode, lines] of linesByProduct) {
+        const doc = productDocsByCode.get(productCode);
+        const result = applyStockDelta(doc.data(), lines, -1);
+
+        if (!result.ok) {
+          // المفروض الفحص اللي فوق مسكها، بس ده أمان إضافي قبل الكتابة
+          throw new OrderError(
+            "INSUFFICIENT_STOCK",
+            "الكمية المطلوبة مش متاحة في المخزون.",
+            { productCode, sizeId: result.sizeId, available: result.available ?? 0 }
+          );
+        }
+
+        const productUpdate = {
+          stock: result.stock,
           updatedAt: now.toISOString(),
-        });
+        };
+        if (result.sizes) productUpdate.sizes = result.sizes;
+
+        transaction.update(doc.ref, productUpdate);
       }
 
       const orderData = {

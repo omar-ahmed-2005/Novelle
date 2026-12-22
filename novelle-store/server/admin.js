@@ -1,6 +1,7 @@
 const express = require("express");
 const { db } = require("./firebaseAdmin");
 const verifyAdmin = require("./middleware/adminAuth");
+const { applyStockDelta } = require("./sizes");
 
 const router = express.Router();
 
@@ -93,17 +94,27 @@ router.patch("/orders/:id/status", verifyAdmin, async (req, res) => {
         order.couponUsageCounted === true &&
         order.couponUsageRestored;
 
-      // --- قراءات ---
-      const productDocs = [];
+      // --- قراءات: كل منتج مرة واحدة، والسطور متجمعة حسب المنتج
+      // (الطلب ممكن يكون فيه كذا مقاس من نفس المنتج) ---
+      const linesByProduct = new Map();
       if (shouldRestoreStock || shouldReserveStock) {
         for (const item of items) {
           const code = item.productCode || item.id;
           if (!code) continue;
-          const doc = await transaction.get(
-            db.collection("products").doc(code)
-          );
-          productDocs.push({ item, doc });
+          if (!linesByProduct.has(code)) linesByProduct.set(code, []);
+          linesByProduct.get(code).push({
+            sizeId: item.sizeId || null,
+            quantity: Number(item.quantity || 0),
+          });
         }
+      }
+
+      const productDocsByCode = new Map();
+      for (const code of linesByProduct.keys()) {
+        const doc = await transaction.get(
+          db.collection("products").doc(code)
+        );
+        productDocsByCode.set(code, doc);
       }
 
       let couponDoc = null;
@@ -113,32 +124,51 @@ router.patch("/orders/:id/status", verifyAdmin, async (req, res) => {
         );
       }
 
-      // --- فحص المخزون عند الرجوع من الإلغاء ---
-      if (shouldReserveStock) {
-        for (const { item, doc } of productDocs) {
-          const quantity = Number(item.quantity || 0);
-          const stock = doc.exists ? Number(doc.data().stock ?? 0) : 0;
-          if (!doc.exists || stock < quantity) {
+      // --- حساب حالة المخزون الجديدة لكل منتج (شاملة المقاسات) ---
+      // الإرجاع +1 والرجوع من الإلغاء -1، وapplyStockDelta بيفحص
+      // إن مخزون كل مقاس مكفي قبل ما نكتب أي حاجة.
+      const stockUpdates = [];
+
+      if (shouldRestoreStock || shouldReserveStock) {
+        const deltaSign = shouldRestoreStock ? 1 : -1;
+
+        for (const [code, lines] of linesByProduct) {
+          const doc = productDocsByCode.get(code);
+
+          if (!doc.exists) {
+            if (shouldReserveStock) {
+              const error = new Error(
+                "المخزون مش مكفي عشان الطلب يرجع من الإلغاء."
+              );
+              error.code = "INSUFFICIENT_STOCK";
+              throw error;
+            }
+            continue;
+          }
+
+          const result = applyStockDelta(doc.data(), lines, deltaSign);
+
+          if (!result.ok) {
             const error = new Error(
               "المخزون مش مكفي عشان الطلب يرجع من الإلغاء."
             );
             error.code = "INSUFFICIENT_STOCK";
             throw error;
           }
+
+          const productUpdate = {
+            stock: result.stock,
+            updatedAt: now.toISOString(),
+          };
+          if (result.sizes) productUpdate.sizes = result.sizes;
+
+          stockUpdates.push({ ref: doc.ref, productUpdate });
         }
       }
 
       // --- كتابات ---
-      for (const { item, doc } of productDocs) {
-        if (!doc.exists) continue;
-        const quantity = Number(item.quantity || 0);
-        const stock = Number(doc.data().stock ?? 0);
-        transaction.update(doc.ref, {
-          stock: shouldRestoreStock
-            ? stock + quantity
-            : stock - quantity,
-          updatedAt: now.toISOString(),
-        });
+      for (const { ref, productUpdate } of stockUpdates) {
+        transaction.update(ref, productUpdate);
       }
 
       if (couponDoc && couponDoc.exists) {

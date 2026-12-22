@@ -7,6 +7,7 @@ const {
   validateCategoryPath,
   categoryPathFromLegacy,
 } = require("./categories");
+const { validateSizes, deriveFromSizes } = require("./sizes");
 
 const productsRef = db.collection("products");
 
@@ -79,6 +80,7 @@ router.post("/", verifyAdmin, async (req, res) => {
       active,
       isBestSeller,
       isNew,
+      sizes,
     } = req.body;
 
     // مسار التصنيف: ["frames", "religious", "quran"] — ولو ما اتبعتش
@@ -87,16 +89,31 @@ router.post("/", verifyAdmin, async (req, res) => {
       validateCategoryPath(categoryPath) ||
       categoryPathFromLegacy(category);
 
-    if (!name || !validCategoryPath || price === undefined) {
+    // المقاسات اختيارية، وكل مقاس بسعره ومخزونه.
+    // لو فيه مقاسات، سعر/مخزون المنتج بيتحسبوا منها هنا في السيرفر.
+    const sizesResult = validateSizes(sizes);
+
+    if (sizesResult.error) {
+      return res.status(400).json({
+        success: false,
+        message: sizesResult.error,
+      });
+    }
+
+    const validSizes = sizesResult.sizes;
+    const derived =
+      validSizes.length > 0 ? deriveFromSizes(validSizes) : null;
+
+    if (!name || !validCategoryPath || (!derived && price === undefined)) {
       return res.status(400).json({
         success: false,
         message: "Name, a valid category path and price are required",
       });
     }
 
-    const numericPrice = Number(price);
+    const numericPrice = derived ? derived.price : Number(price);
     const numericDiscount = Number(discount || 0);
-    const numericStock = Number(stock || 0);
+    const numericStock = derived ? derived.stock : Number(stock || 0);
 
     if (
       !Number.isFinite(numericPrice) ||
@@ -142,6 +159,7 @@ router.post("/", verifyAdmin, async (req, res) => {
         active: active !== undefined ? active === true : true,
         isBestSeller: isBestSeller === true,
         isNew: isNew === true,
+        sizes: validSizes,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -234,6 +252,7 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
       "active",
       "isBestSeller",
       "isNew",
+      "sizes",
     ];
 
     const updates = {};
@@ -316,8 +335,6 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
       }
     }
 
-    updates.updatedAt = new Date().toISOString();
-
     const productRef = productsRef.doc(productCode);
     const productDoc = await productRef.get();
 
@@ -327,6 +344,37 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
         message: "Product not found",
       });
     }
+
+    // المقاسات: لو اتبعتت لازم تكون سليمة، ولو المنتج له مقاسات
+    // (جديدة أو موجودة أصلًا) السعر والمخزون بيتحسبوا منها دايمًا.
+    if (updates.sizes !== undefined) {
+      const sizesResult = validateSizes(updates.sizes);
+
+      if (sizesResult.error) {
+        return res.status(400).json({
+          success: false,
+          message: sizesResult.error,
+        });
+      }
+
+      updates.sizes = sizesResult.sizes;
+    }
+
+    const effectiveSizes =
+      updates.sizes !== undefined
+        ? updates.sizes
+        : Array.isArray(productDoc.data().sizes)
+          ? productDoc.data().sizes
+          : [];
+
+    if (effectiveSizes.length > 0) {
+      const derived = deriveFromSizes(effectiveSizes);
+      updates.price = derived.price;
+      updates.stock = derived.stock;
+      if (updates.sizes === undefined) updates.sizes = effectiveSizes;
+    }
+
+    updates.updatedAt = new Date().toISOString();
 
     await productRef.update(updates);
 

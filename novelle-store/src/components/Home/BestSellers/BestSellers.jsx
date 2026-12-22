@@ -6,6 +6,10 @@ import {
   productName,
   formatPrice,
 } from "../../../hooks/useProducts";
+import {
+  sizePricesVary,
+  isProductOutOfStock,
+} from "../../../utils/productSizes";
 import "./BestSellers.css";
 
 function BestSellers() {
@@ -146,7 +150,11 @@ function BestSellers() {
                   <div className="product-pricing">
 
                     <span className="product-current-price">
-                      {formatPrice(product.price)} {isArabic ? "ج.م" : "EGP"}
+                      {isProductOutOfStock(product)
+                        ? isArabic
+                          ? "خلص من المخزون"
+                          : "Out of stock"
+                        : `${sizePricesVary(product) ? (isArabic ? "يبدأ من " : "From ") : ""}${formatPrice(product.price)} ${isArabic ? "ج.م" : "EGP"}`}
                     </span>
 
                     {product.oldPrice && (

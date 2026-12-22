@@ -44,7 +44,15 @@ const initialForm = {
   image: "",
   isBestSeller: false,
   isNew: false,
+  sizes: [],
 };
+
+const newSizeRow = () => ({
+  id: `size-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  label: "",
+  price: "",
+  stock: "0",
+});
 
 export default function AdminProducts() {
   const navigate = useNavigate();
@@ -181,6 +189,42 @@ export default function AdminProducts() {
     }));
   };
 
+  // المقاسات: كل مقاس بسعره ومخزونه، وتقدر تزود وتشيل على مزاجك.
+  // لو فيه مقاسات، سعر المنتج = أقل سعر مقاس والمخزون = المجموع (بيتحسب في السيرفر).
+  const addSizeRow = () => {
+    setForm((previous) => ({
+      ...previous,
+      sizes: [...previous.sizes, newSizeRow()],
+    }));
+  };
+
+  const removeSizeRow = (index) => {
+    setForm((previous) => ({
+      ...previous,
+      sizes: previous.sizes.filter((_, i) => i !== index),
+    }));
+  };
+
+  const handleSizeChange = (index, field, value) => {
+    setForm((previous) => ({
+      ...previous,
+      sizes: previous.sizes.map((size, i) =>
+        i === index ? { ...size, [field]: value } : size
+      ),
+    }));
+  };
+
+  const hasFormSizes = form.sizes.length > 0;
+  const derivedPrice = hasFormSizes
+    ? Math.min(...form.sizes.map((size) => Number(size.price) || 0))
+    : null;
+  const derivedStock = hasFormSizes
+    ? form.sizes.reduce(
+        (total, size) => total + (Number(size.stock) || 0),
+        0
+      )
+    : null;
+
   // مستويات التصنيف اللي تظهر في الفورم حسب الاختيار الحالي
   const categoryLevels = [categoryTree];
   for (let level = 0; level < form.categoryPath.length; level += 1) {
@@ -191,7 +235,7 @@ export default function AdminProducts() {
   // Open Add Product Form
   const openAddForm = () => {
     setEditingProduct(null);
-    setForm(initialForm);
+    setForm({ ...initialForm, sizes: [] });
     setError("");
     setSuccess("");
     setShowForm(true);
@@ -213,6 +257,14 @@ export default function AdminProducts() {
       image: product.image || "",
       isBestSeller: product.isBestSeller === true,
       isNew: product.isNew === true,
+      sizes: Array.isArray(product.sizes)
+        ? product.sizes.map((size) => ({
+            id: size.id,
+            label: size.label || "",
+            price: String(size.price ?? ""),
+            stock: String(size.stock ?? 0),
+          }))
+        : [],
     });
 
     setError("");
@@ -233,19 +285,56 @@ export default function AdminProducts() {
 
       if (!token) return;
 
+      // التحقق من المقاسات قبل الإرسال
+      const cleanSizes = form.sizes.map((size) => ({
+        id: size.id,
+        label: size.label.trim(),
+        price: Number(size.price),
+        stock: Number(size.stock),
+      }));
+
+      const sizeLabels = cleanSizes.map((size) =>
+        size.label.toLowerCase()
+      );
+
+      if (
+        cleanSizes.some(
+          (size) =>
+            !size.label ||
+            !Number.isFinite(size.price) ||
+            size.price < 0 ||
+            !Number.isInteger(size.stock) ||
+            size.stock < 0
+        ) ||
+        new Set(sizeLabels).size !== sizeLabels.length
+      ) {
+        setError(
+          "راجع المقاسات: كل مقاس لازم له اسم وسعر ومخزون صحيح، ومن غير تكرار."
+        );
+        setSaving(false);
+        return;
+      }
+
       const productData = {
         name: form.name.trim(),
         nameAr: form.nameAr.trim(),
-        price: Number(form.price),
+        price:
+          cleanSizes.length > 0
+            ? Math.min(...cleanSizes.map((size) => size.price))
+            : Number(form.price),
         category: form.categoryPath[0] || "",
         categoryPath: form.categoryPath,
         description: form.description.trim(),
         descriptionAr: form.descriptionAr.trim(),
-        stock: Number(form.stock),
+        stock:
+          cleanSizes.length > 0
+            ? cleanSizes.reduce((total, size) => total + size.stock, 0)
+            : Number(form.stock),
         discount: Number(form.discount),
         image: form.image.trim(),
         isBestSeller: form.isBestSeller === true,
         isNew: form.isNew === true,
+        sizes: cleanSizes,
       };
 
       const isEditing = Boolean(editingProduct);
@@ -276,7 +365,7 @@ export default function AdminProducts() {
       );
 
       setShowForm(false);
-      setForm(initialForm);
+      setForm({ ...initialForm, sizes: [] });
       setEditingProduct(null);
 
       await fetchProducts();
@@ -667,6 +756,13 @@ export default function AdminProducts() {
           border-color: #8b2635;
         }
 
+        .size-row {
+          display: grid;
+          grid-template-columns: 1.4fr 1fr 1fr auto;
+          gap: 8px;
+          align-items: center;
+        }
+
         .product-form-footer {
           display: flex;
           justify-content: flex-end;
@@ -823,11 +919,24 @@ export default function AdminProducts() {
 
                     <td>{categoryPathLabel(getProductCategoryPath(product), false) || "Uncategorized"}</td>
 
-                    <td>{formatPrice(product.price)}</td>
+                    <td>
+                      {Array.isArray(product.sizes) &&
+                      product.sizes.length > 1
+                        ? `يبدأ من ${formatPrice(product.price)}`
+                        : formatPrice(product.price)}
+                    </td>
 
                     <td>{product.discount || 0}%</td>
 
-                    <td>{product.stock ?? 0}</td>
+                    <td>
+                      {product.stock ?? 0}
+                      {Array.isArray(product.sizes) &&
+                        product.sizes.length > 0 && (
+                          <div className="product-arabic">
+                            {product.sizes.length} مقاسات
+                          </div>
+                        )}
+                    </td>
 
                     <td>
                       <span
@@ -923,15 +1032,20 @@ export default function AdminProducts() {
                 </div>
 
                 <div className="product-form-group">
-                  <label>Price (EGP)</label>
+                  <label>
+                    {hasFormSizes
+                      ? `السعر (يبدأ من ${derivedPrice} ج.م — من المقاسات)`
+                      : "Price (EGP)"}
+                  </label>
                   <input
                     type="number"
                     name="price"
-                    value={form.price}
+                    value={hasFormSizes ? derivedPrice : form.price}
                     onChange={handleChange}
                     min="0.01"
                     step="0.01"
-                    required
+                    required={!hasFormSizes}
+                    disabled={hasFormSizes}
                   />
                 </div>
 
@@ -969,15 +1083,20 @@ export default function AdminProducts() {
                 ))}
 
                 <div className="product-form-group">
-                  <label>Stock Quantity</label>
+                  <label>
+                    {hasFormSizes
+                      ? `المخزون الكلي (${derivedStock} — مجموع المقاسات)`
+                      : "Stock Quantity"}
+                  </label>
                   <input
                     type="number"
                     name="stock"
-                    value={form.stock}
+                    value={hasFormSizes ? derivedStock : form.stock}
                     onChange={handleChange}
                     min="0"
                     step="1"
-                    required
+                    required={!hasFormSizes}
+                    disabled={hasFormSizes}
                   />
                 </div>
 
@@ -1017,6 +1136,72 @@ export default function AdminProducts() {
                     />{" "}
                     يظهر في أحدث الإضافات
                   </label>
+                </div>
+
+                <div className="product-form-group full">
+                  <label>
+                    المقاسات (اختياري) — كل مقاس بسعره ومخزونه،
+                    زي 20×30 و30×40 و40×60
+                  </label>
+
+                  {form.sizes.map((size, index) => (
+                    <div className="size-row" key={size.id}>
+                      <input
+                        type="text"
+                        placeholder="المقاس (20×30)"
+                        value={size.label}
+                        maxLength={40}
+                        onChange={(e) =>
+                          handleSizeChange(index, "label", e.target.value)
+                        }
+                      />
+                      <input
+                        type="number"
+                        placeholder="السعر"
+                        value={size.price}
+                        min="0"
+                        step="0.01"
+                        onChange={(e) =>
+                          handleSizeChange(index, "price", e.target.value)
+                        }
+                      />
+                      <input
+                        type="number"
+                        placeholder="المخزون"
+                        value={size.stock}
+                        min="0"
+                        step="1"
+                        onChange={(e) =>
+                          handleSizeChange(index, "stock", e.target.value)
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="product-icon-btn"
+                        title="شيل المقاس ده"
+                        onClick={() => removeSizeRow(index)}
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    className="products-btn"
+                    onClick={addSizeRow}
+                  >
+                    <Plus size={16} />
+                    ضيف مقاس
+                  </button>
+
+                  {hasFormSizes && (
+                    <small style={{ color: "#aaa" }}>
+                      طول ما فيه مقاسات، سعر المنتج ومخزونه اللي فوق
+                      بيتحسبوا من المقاسات لوحدهم. شيل كل المقاسات
+                      لو عاوز ترجع لسعر ومخزون واحد.
+                    </small>
+                  )}
                 </div>
 
                 <div className="product-form-group full">
