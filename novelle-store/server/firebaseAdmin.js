@@ -3,10 +3,22 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { getAuth } = require("firebase-admin/auth");
 const { getStorage } = require("firebase-admin/storage");
 const path = require("path");
+const fs = require("fs");
 
-const serviceAccount = require(
-  path.join(__dirname, "serviceAccountKey.json")
-);
+let serviceAccount;
+
+// Production: Read credentials from Render Environment Variables
+if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+  serviceAccount = JSON.parse(
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+  );
+} 
+// Local Development: Read credentials from local JSON file
+else {
+  serviceAccount = require(
+    path.join(__dirname, "serviceAccountKey.json")
+  );
+}
 
 const app = initializeApp({
   credential: cert(serviceAccount),
