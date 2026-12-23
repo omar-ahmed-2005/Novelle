@@ -135,6 +135,29 @@ export default function AdminProducts() {
     } catch (err) { setError(err.message); }
   };
 
+  const importProducts = async (file) => {
+    if (!file) return;
+    try {
+      const items = JSON.parse(await file.text());
+      if (!Array.isArray(items) || !items.length) throw new Error("الملف مش فيه منتجات.");
+      const token = await getAdminToken();
+      let done = 0;
+      for (const item of items) {
+        const response = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify(item),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || `معرفتش أضيف ${item.nameAr || item.name}`);
+        done += 1;
+        setSuccess(`بضيف المنتجات... ${done} من ${items.length}`);
+      }
+      setSuccess(`اتضاف ${done} منتج جديد ✅`);
+      await fetchProducts();
+    } catch (err) { setError(err.message); }
+  };
+
   const exportProducts = () => {
     exportCsv("novelle-products.csv", [
       ["الكود", "الاسم", "الاسم بالعربي", "التصنيف", "السعر", "الخصم %", "المخزون", "الحالة"],
@@ -1085,6 +1108,10 @@ export default function AdminProducts() {
           <span>النتيجة: {filteredProducts.length} منتج</span>
           <button type="button" onClick={() => setSelected(filteredProducts.map((p) => p.productCode))} style={{ padding: "8px 12px", borderRadius: 8, cursor: "pointer" }}>علّم على نتيجة الفلترة كلها</button>
           <button type="button" onClick={exportProducts} style={{ padding: "8px 12px", borderRadius: 8, cursor: "pointer" }}>تصدير Excel</button>
+          <label style={{ padding: "8px 12px", borderRadius: 8, cursor: "pointer", border: "1px solid #888" }}>
+            استيراد منتجات
+            <input type="file" accept="application/json" hidden onChange={(e) => importProducts(e.target.files?.[0])} />
+          </label>
         </div>
 
         <div className="products-table-wrapper">
