@@ -27,14 +27,25 @@ function publicProduct(req, doc) {
 }
 
 
+
+// كاش في الذاكرة: قايمة المنتجات والصور ما تتقريش من Firestore كل مرة.
+let listCache = { at: 0, host: "", products: null };
+const imageCache = new Map();
+function clearProductCache() { listCache = { at: 0, host: "", products: null }; imageCache.clear(); }
+
 // GET ALL ACTIVE PRODUCTS - PUBLIC
 router.get("/", async (req, res) => {
   try {
+    const host = req.get("host");
+    if (listCache.products && listCache.host === host && Date.now() - listCache.at < 60000) {
+      return res.status(200).json({ success: true, count: listCache.products.length, products: listCache.products });
+    }
     const snapshot = await productsRef
       .where("active", "==", true)
       .get();
 
     const products = snapshot.docs.map((doc) => publicProduct(req, doc));
+    listCache = { at: Date.now(), host, products };
 
     return res.status(200).json({
       success: true,
@@ -78,6 +89,7 @@ router.get("/admin/all", verifyAdmin, async (req, res) => {
 
 // ADD NEW PRODUCT - ADMIN
 router.post("/", verifyAdmin, async (req, res) => {
+  clearProductCache();
   try {
     const {
       name,
@@ -211,6 +223,11 @@ router.post("/", verifyAdmin, async (req, res) => {
 // صورة منتج واحدة - PUBLIC (بتتكاش في المتصفح)
 router.get("/:productCode/image", async (req, res) => {
   try {
+    const cached = imageCache.get(req.params.productCode);
+    if (cached) {
+      res.set({ "Content-Type": cached.type, "Content-Length": cached.buffer.length, "Cache-Control": "public, max-age=604800, immutable" });
+      return res.send(cached.buffer);
+    }
     const doc = await productsRef.doc(req.params.productCode).get();
     const image = doc.exists ? doc.data().image : null;
     if (!image || typeof image !== "string") return res.status(404).end();
@@ -218,6 +235,7 @@ router.get("/:productCode/image", async (req, res) => {
     const match = image.match(/^data:([^;]+);base64,(.*)$/s);
     if (!match) return res.status(404).end();
     const buffer = Buffer.from(match[2], "base64");
+    if (imageCache.size < 300) imageCache.set(req.params.productCode, { type: match[1], buffer });
     res.set({
       "Content-Type": match[1],
       "Content-Length": buffer.length,
@@ -269,6 +287,7 @@ router.get("/:productCode", async (req, res) => {
 
 // UPDATE PRODUCT - ADMIN
 router.patch("/:productCode", verifyAdmin, async (req, res) => {
+  clearProductCache();
   try {
     const { productCode } = req.params;
 
@@ -434,6 +453,7 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
 
 // DELETE PRODUCT - ADMIN (PERMANENT DELETE)
 router.delete("/:productCode", verifyAdmin, async (req, res) => {
+  clearProductCache();
   try {
     const { productCode } = req.params;
 
