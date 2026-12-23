@@ -15,7 +15,8 @@ import {
   Settings,
   LogOut,
   LogIn,
-  UserPlus
+  UserPlus,
+  Heart
 } from "lucide-react";
 
 import { useLanguage } from "../../../context/LanguageContext";
@@ -23,8 +24,10 @@ import { useCart } from "../../../context/CartContext";
 import { useAuth } from "../../../context/auth-context";
 
 import "./Navbar.css";
+import { useSite } from "../../../hooks/useSite";
 
 function Navbar() {
+  const site = useSite();
   const [theme, setTheme] = useState(
     localStorage.getItem("novelle-theme") || "dark"
   );
@@ -49,6 +52,12 @@ function Navbar() {
   };
 
   return (
+    <>
+    {site?.announcementEnabled && (site.announcementAr || site.announcementEn) && (
+      <div style={{ background: "#8b2635", color: "#fff", textAlign: "center", padding: "9px 14px", fontWeight: 700, fontSize: 14 }}>
+        {isArabic ? site.announcementAr : site.announcementEn || site.announcementAr}
+      </div>
+    )}
     <header className="navbar">
       <div className="navbar-container">
 
@@ -148,6 +157,10 @@ function Navbar() {
             )}
           </div>
 
+          <Link to="/favorites" className="navbar-icon" aria-label="Favorites" onClick={() => setMenuOpen(false)}>
+            <Heart />
+          </Link>
+
           {/* SHOPPING CART */}
           <Link
             to="/cart"
@@ -193,6 +206,7 @@ function Navbar() {
         </div>
       </div>
     </header>
+    </>
   );
 }
 

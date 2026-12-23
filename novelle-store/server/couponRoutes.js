@@ -77,13 +77,27 @@ router.post("/validate", async (req, res) => {
       });
     }
 
+    // كوبون مخصص لتصنيف: الخصم على منتجات التصنيف ده بس
+    let eligibleAmount = orderAmount;
+    if (coupon.category) {
+      const items = Array.isArray(req.body.items) ? req.body.items : [];
+      eligibleAmount = items
+        .filter((item) => Array.isArray(item.categoryPath) && item.categoryPath[0] === coupon.category)
+        .reduce((total, item) => total + Number(item.total || 0), 0);
+      if (eligibleAmount <= 0) {
+        return res.status(400).json({ success: false, message: "الكوبون ده مخصص لتصنيف معين ومفيش منتجات منه في السلة." });
+      }
+    }
+
     let discountAmount = 0;
 
     if (coupon.discountType === "percentage") {
       discountAmount =
-        orderAmount * (Number(coupon.discountValue) / 100);
+        eligibleAmount * (Number(coupon.discountValue) / 100);
     } else if (coupon.discountType === "fixed") {
       discountAmount = Number(coupon.discountValue);
+    } else if (coupon.discountType === "freeShipping") {
+      discountAmount = 0;
     } else {
       return res.status(400).json({
         success: false,
@@ -92,7 +106,7 @@ router.post("/validate", async (req, res) => {
     }
 
     discountAmount = Number(
-      Math.min(discountAmount, orderAmount).toFixed(2)
+      Math.min(discountAmount, eligibleAmount).toFixed(2)
     );
 
     return res.status(200).json({
@@ -102,6 +116,8 @@ router.post("/validate", async (req, res) => {
         code,
         discountType: coupon.discountType,
         discountValue: coupon.discountValue,
+        category: coupon.category || "",
+        freeShipping: coupon.discountType === "freeShipping",
       },
       discountAmount,
       finalTotal: Number(
@@ -153,6 +169,7 @@ router.post("/admin", verifyAdmin, async (req, res) => {
       usageLimit,
       startDate,
       expiryDate,
+      category,
     } = req.body;
 
     const couponCode = String(code || "")
@@ -170,7 +187,7 @@ router.post("/admin", verifyAdmin, async (req, res) => {
       });
     }
 
-    if (!["percentage", "fixed"].includes(discountType)) {
+    if (!["percentage", "fixed", "freeShipping"].includes(discountType)) {
       return res.status(400).json({
         success: false,
         message: "Invalid discount type",
@@ -178,9 +195,10 @@ router.post("/admin", verifyAdmin, async (req, res) => {
     }
 
     if (
-      !Number.isFinite(value) ||
+      discountType !== "freeShipping" &&
+      (!Number.isFinite(value) ||
       value <= 0 ||
-      (discountType === "percentage" && value > 100)
+      (discountType === "percentage" && value > 100))
     ) {
       return res.status(400).json({
         success: false,
@@ -238,7 +256,8 @@ router.post("/admin", verifyAdmin, async (req, res) => {
 
     const couponData = {
       discountType,
-      discountValue: value,
+      discountValue: discountType === "freeShipping" ? 0 : value,
+      category: String(category || "").trim().toLowerCase().slice(0, 60),
       minimumOrder: minimum,
       usageLimit: limit,
       usageCount: 0,
@@ -294,6 +313,7 @@ router.patch("/admin/:code", verifyAdmin, async (req, res) => {
       "startDate",
       "expiryDate",
       "active",
+      "category",
     ];
 
     const updates = {};
@@ -328,7 +348,7 @@ router.patch("/admin/:code", verifyAdmin, async (req, res) => {
       updates.usageLimit ?? currentCoupon.usageLimit
     );
 
-    if (!["percentage", "fixed"].includes(discountType)) {
+    if (!["percentage", "fixed", "freeShipping"].includes(discountType)) {
       return res.status(400).json({
         success: false,
         message: "Invalid discount type",

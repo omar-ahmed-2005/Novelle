@@ -4,6 +4,12 @@ import { useLanguage } from "../../context/LanguageContext";
 import { storeInfo } from "../../config/storeInfo";
 import { API_BASE } from "../../config/api";
 import "./Info.css";
+import { useSite } from "../../hooks/useSite";
+
+function CustomText({ text }) {
+  if (!text) return null;
+  return <>{text.split(/\n+/).filter(Boolean).map((line, i) => <p key={i}>{line}</p>)}</>;
+}
 
 function InfoShell({ subtitleAr, subtitleEn, titleAr, titleEn, children }) {
   const { language } = useLanguage();
@@ -104,6 +110,7 @@ export function Contact() {
 export function Shipping() {
   const { language } = useLanguage();
   const isArabic = language === "AR";
+  const site = useSite();
 
   return (
     <InfoShell
@@ -112,7 +119,7 @@ export function Shipping() {
       titleAr="سياسة الشحن"
       titleEn="Shipping Policy"
     >
-      {isArabic ? (
+      {isArabic && site?.shippingTextAr ? <CustomText text={site.shippingTextAr} /> : isArabic ? (
         <>
           <h2>مدة الشحن</h2>
           <p>
@@ -170,6 +177,7 @@ export function Shipping() {
 export function Returns() {
   const { language } = useLanguage();
   const isArabic = language === "AR";
+  const site = useSite();
 
   return (
     <InfoShell
@@ -178,7 +186,7 @@ export function Returns() {
       titleAr="سياسة الاسترجاع والاستبدال"
       titleEn="Returns & Exchange Policy"
     >
-      {isArabic ? (
+      {isArabic && site?.returnsTextAr ? <CustomText text={site.returnsTextAr} /> : isArabic ? (
         <>
           <h2>المدة</h2>
           <p>
@@ -234,6 +242,7 @@ export function Returns() {
 export function Faq() {
   const { language } = useLanguage();
   const isArabic = language === "AR";
+  const site = useSite();
 
   const faqs = isArabic
     ? [
@@ -288,7 +297,8 @@ export function Faq() {
       titleAr="الأسئلة الشائعة"
       titleEn="FAQs"
     >
-      {faqs.map((item) => (
+      {isArabic && site?.faqTextAr ? <CustomText text={site.faqTextAr} /> : null}
+      {(!isArabic || !site?.faqTextAr) && faqs.map((item) => (
         <div className="info-faq" key={item.q}>
           <h3>{item.q}</h3>
           <p>{item.a}</p>

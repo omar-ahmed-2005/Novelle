@@ -16,6 +16,9 @@ import { getSizes } from "../../utils/productSizes";
 import "./ProductDetails.css";
 
 import { API_BASE } from "../../config/api";
+import ProductExtras from "../../components/ProductExtras";
+import { isFavorite, toggleFavorite } from "../../utils/favorites";
+import { Heart } from "lucide-react";
 
 const API_URL = `${API_BASE}/api/products`;
 
@@ -31,6 +34,8 @@ function ProductDetails() {
   const [quantity, setQuantity] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [fav, setFav] = useState(false);
+  useEffect(() => { if (product?.productCode) setFav(isFavorite(product.productCode)); }, [product?.productCode]);
 
   // SCROLL TO TOP
   useEffect(() => {
@@ -422,6 +427,12 @@ function ProductDetails() {
             </span>
           </button>
 
+          <button type="button" onClick={() => setFav(toggleFavorite(product.productCode))}
+            style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "center", width: "100%", padding: 12, borderRadius: 10, border: "1px solid #c9c2b8", background: "transparent", cursor: "pointer", color: fav ? "#8b2635" : "inherit", fontWeight: 700 }}>
+            <Heart size={18} fill={fav ? "#8b2635" : "none"} />
+            {fav ? (isArabic ? "في المفضلة" : "In favorites") : (isArabic ? "ضيف للمفضلة" : "Add to favorites")}
+          </button>
+
           {/* TOTAL PRICE */}
 
           <div className="product-total-price">
@@ -451,6 +462,7 @@ function ProductDetails() {
 
       </section>
 
+      <ProductExtras product={product} isArabic={isArabic} />
     </main>
   );
 }

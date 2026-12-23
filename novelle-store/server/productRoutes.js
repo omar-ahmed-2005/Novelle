@@ -106,6 +106,8 @@ router.post("/", verifyAdmin, async (req, res) => {
       isBestSeller,
       isNew,
       sizes,
+      productCode: requestedCode,
+      sortOrder,
     } = req.body;
 
     // مسار التصنيف: ["frames", "religious", "quran"] — ولو ما اتبعتش
@@ -156,6 +158,11 @@ router.post("/", verifyAdmin, async (req, res) => {
       });
     }
 
+    const customCode = String(requestedCode || "").trim();
+    if (customCode && (!/^[A-Za-z0-9][A-Za-z0-9-_]{1,39}$/.test(customCode) || customCode.toLowerCase() === "admin")) {
+      return res.status(400).json({ success: false, message: "الـ ID لازم يكون حروف وأرقام و - أو _ بس، من غير مسافات." });
+    }
+
     const counterRef = db.collection("counters").doc("products");
 
     const product = await db.runTransaction(async (transaction) => {
@@ -168,7 +175,15 @@ router.post("/", verifyAdmin, async (req, res) => {
       }
 
       const newId = lastId + 1;
-      const productCode = `NVL-${String(newId).padStart(4, "0")}`;
+      const productCode = customCode || `NVL-${String(newId).padStart(4, "0")}`;
+      if (customCode) {
+        const existing = await transaction.get(productsRef.doc(productCode));
+        if (existing.exists) {
+          const err = new Error("الـ ID ده مستخدم قبل كده، اختار ID تاني.");
+          err.statusCode = 409;
+          throw err;
+        }
+      }
 
       const newProduct = {
         name,
@@ -186,6 +201,7 @@ router.post("/", verifyAdmin, async (req, res) => {
         isBestSeller: isBestSeller === true,
         isNew: isNew === true,
         sizes: validSizes,
+        sortOrder: Math.max(0, parseInt(sortOrder, 10) || 0),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -194,9 +210,9 @@ router.post("/", verifyAdmin, async (req, res) => {
 
       transaction.set(productRef, newProduct);
 
-      transaction.set(counterRef, {
-        lastId: newId,
-      });
+      const numericMatch = productCode.match(/^NVL-(\d+)$/i);
+      const counterValue = numericMatch ? Math.max(lastId, parseInt(numericMatch[1], 10)) : lastId;
+      transaction.set(counterRef, { lastId: counterValue });
 
       return {
         ...newProduct,
@@ -210,6 +226,7 @@ router.post("/", verifyAdmin, async (req, res) => {
       product,
     });
   } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
     console.error("Add Product Error:", error);
 
     return res.status(500).json({
@@ -219,6 +236,49 @@ router.post("/", verifyAdmin, async (req, res) => {
   }
 });
 
+
+
+
+// تعديل جماعي عام: سعر/مخزون/خصم/إخفاء وإظهار - ADMIN
+router.patch("/bulk", verifyAdmin, async (req, res) => {
+  clearProductCache();
+  try {
+    const codes = Array.isArray(req.body.productCodes) ? [...new Set(req.body.productCodes.map(String))].slice(0, 200) : [];
+    const u = req.body.updates || {};
+    const updates = { updatedAt: new Date().toISOString() };
+    if (u.discount !== undefined) { const v = Number(u.discount); if (!Number.isFinite(v) || v < 0 || v > 100) return res.status(400).json({ success: false, message: "الخصم من 0 لـ 100." }); updates.discount = v; }
+    if (u.price !== undefined) { const v = Number(u.price); if (!Number.isFinite(v) || v < 0) return res.status(400).json({ success: false, message: "السعر مش مظبوط." }); updates.price = v; }
+    if (u.stock !== undefined) { const v = Number(u.stock); if (!Number.isInteger(v) || v < 0) return res.status(400).json({ success: false, message: "المخزون لازم رقم صحيح." }); updates.stock = v; }
+    if (u.active !== undefined) updates.active = u.active === true;
+    if (!codes.length || Object.keys(updates).length === 1) return res.status(400).json({ success: false, message: "اختار منتجات وحاجة تعدلها." });
+    const batch = db.batch();
+    codes.forEach((code) => batch.update(productsRef.doc(code), updates));
+    await batch.commit();
+    return res.status(200).json({ success: true, updated: codes.length });
+  } catch (error) {
+    console.error("Bulk Update Error:", error);
+    return res.status(500).json({ success: false, message: "معرفتش أعدّل المنتجات." });
+  }
+});
+
+// تعديل خصم مجموعة منتجات مرة واحدة - ADMIN
+router.patch("/bulk-discount", verifyAdmin, async (req, res) => {
+  clearProductCache();
+  try {
+    const codes = Array.isArray(req.body.productCodes) ? [...new Set(req.body.productCodes.map(String))].slice(0, 200) : [];
+    const discount = Number(req.body.discount);
+    if (!codes.length || !Number.isFinite(discount) || discount < 0 || discount > 100) {
+      return res.status(400).json({ success: false, message: "اختار منتجات وحط خصم من 0 لـ 100." });
+    }
+    const batch = db.batch();
+    codes.forEach((code) => batch.update(productsRef.doc(code), { discount, updatedAt: new Date().toISOString() }));
+    await batch.commit();
+    return res.status(200).json({ success: true, updated: codes.length, discount });
+  } catch (error) {
+    console.error("Bulk Discount Error:", error);
+    return res.status(500).json({ success: false, message: "معرفتش أعدّل الخصم." });
+  }
+});
 
 // صورة منتج واحدة - PUBLIC (بتتكاش في المتصفح)
 router.get("/:productCode/image", async (req, res) => {
@@ -306,6 +366,7 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
       "isBestSeller",
       "isNew",
       "sizes",
+      "sortOrder",
     ];
 
     const updates = {};

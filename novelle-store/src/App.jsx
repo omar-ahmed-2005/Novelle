@@ -16,6 +16,7 @@ import About from "./pages/About/About";
 import Shop from "./pages/Shop/Shop";
 import ProductDetails from "./pages/ProductDetails/ProductDetails";
 import Cart from "./pages/Cart/Cart";
+import Favorites from "./pages/Favorites/Favorites";
 import Checkout from "./pages/Checkout/Checkout";
 import NotFound from "./pages/NotFound/NotFound";
 import { Login, Register } from "./pages/Auth/Auth";
@@ -78,6 +79,7 @@ function App() {
             <Route path="/profile" element={<Profile />} />
 
             <Route path="/cart" element={<Cart />} />
+            <Route path="/favorites" element={<Favorites />} />
             <Route path="/checkout" element={<Checkout />} />
 
             {/* صفحات المعلومات */}

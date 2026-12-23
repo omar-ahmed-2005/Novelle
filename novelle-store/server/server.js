@@ -13,6 +13,9 @@ const accountRouter = require("./accountRoutes");
 const newsletterRouter = require("./newsletterRoutes");
 const collectionRouter = require("./collectionRoutes");
 const categoryRouter = require("./categoryRoutes");
+const bannerRouter = require("./bannerRoutes");
+const reviewRouter = require("./reviewRoutes");
+const siteRouter = require("./siteRoutes");
 
 const app = express();
 
@@ -118,6 +121,9 @@ app.use("/api/newsletter", newsletterRouter);
 
 app.use("/api/collections", collectionRouter);
 app.use("/api/categories", categoryRouter);
+app.use("/api/banner", bannerRouter);
+app.use("/api/reviews", reviewRouter);
+app.use("/api/site", siteRouter);
 
 // =========================
 // START SERVER

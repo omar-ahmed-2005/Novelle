@@ -728,6 +728,16 @@ export function CategoriesSection({ getAdminToken }) {
             <strong>{node.ar}</strong>
             <span style={{ color: "#888", fontSize: 13 }}>{node.en} · /{node.id}</span>
             <span style={{ flex: 1 }} />
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+              <input type="checkbox" checked={node.showOnHome === true} onChange={(e) => updateAt([...path, idx], (nodes, i) => { nodes[i].showOnHome = e.target.checked; })} />
+              يظهر في الرئيسية
+            </label>
+            {node.showOnHome && (
+              <>
+                <label style={{ fontSize: 13 }}>الترتيب <input type="number" min="0" max="999" value={node.homeOrder ?? 0} style={{ width: 60 }} onChange={(e) => updateAt([...path, idx], (nodes, i) => { nodes[i].homeOrder = Number(e.target.value); })} /></label>
+                <label style={{ fontSize: 13 }}>عدد المنتجات <input type="number" min="1" max="24" value={node.homeCount ?? 4} style={{ width: 60 }} onChange={(e) => updateAt([...path, idx], (nodes, i) => { nodes[i].homeCount = Number(e.target.value); })} /></label>
+              </>
+            )}
             <button style={ghostBtn} onClick={() => addNode([...path, idx])}>+ نوع فرعي</button>
             <button style={ghostBtn} onClick={() => renameNode([...path, idx], node)}>عدّل الاسم</button>
             <button style={dangerBtn} onClick={() => deleteNode([...path, idx], node)}>احذف</button>
@@ -742,12 +752,205 @@ export function CategoriesSection({ getAdminToken }) {
     <div dir="rtl" style={{ textAlign: "right" }}>
       <div style={box}>
         <h3 style={{ marginTop: 0 }}>تصنيفات المتجر</h3>
-        <p style={{ color: "#bbb" }}>ضيف سيكشن جديد أو نوع فرعي تحت أي تصنيف، وبعدين دوس حفظ. هيظهر في المتجر وفي فورم إضافة المنتج على طول من غير كود.</p>
+        <p style={{ color: "#bbb" }}>ضيف سيكشن جديد أو نوع فرعي تحت أي تصنيف، وبعدين دوس حفظ. ولو علّمت على «يظهر في الرئيسية» هيطلع سيكشن بمنتجاته في الصفحة الرئيسية، وتقدر تتحكم في ترتيبه وعدد المنتجات اللي تظهر فيه.</p>
         {loading ? <p>بيحمّل…</p> : renderNodes(tree, [])}
         <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
           <button style={ghostBtn} onClick={() => addNode([])}>+ سيكشن رئيسي جديد</button>
           <button style={btn} disabled={busy} onClick={save}>حفظ التصنيفات</button>
         </div>
+        {message && <p style={{ marginBottom: 0 }}>{message}</p>}
+      </div>
+    </div>
+  );
+}
+
+// بانر الصفحة الرئيسية من الداشبورد
+export function BannerSection({ getAdminToken }) {
+  const [form, setForm] = useState({ enabled: false, titleAr: "", titleEn: "", textAr: "", textEn: "", buttonAr: "", buttonEn: "", link: "/shop", image: "", offerEnabled: false, offerTextAr: "", offerTextEn: "", offerEndsAt: "" });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/banner`);
+        const data = await res.json();
+        if (data.banner) setForm((prev) => ({ ...prev, ...data.banner }));
+      } catch { /* فاضي */ }
+    })();
+  }, []);
+  const save = async () => {
+    setBusy(true); setMessage("");
+    try {
+      const token = await getAdminToken();
+      const res = await fetch(`${API_BASE}/api/banner`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Error");
+      setMessage("اتحفظ البانر ✅ حدّث الصفحة الرئيسية وهتشوفه.");
+    } catch (err) { setMessage(err.message); }
+    finally { setBusy(false); }
+  };
+  const field = (label, key, placeholder = "") => (
+    <label style={{ display: "grid", gap: 6 }}>{label}
+      <input style={input} value={form[key]} placeholder={placeholder} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+    </label>
+  );
+  return (
+    <div dir="rtl" style={{ textAlign: "right" }}>
+      <div style={box}>
+        <h3 style={{ marginTop: 0 }}>بانر الصفحة الرئيسية</h3>
+        <p style={{ color: "#bbb" }}>بانر عرض يظهر فوق في الهوم. علّم على إظهار، اكتب العنوان والنص، ارفع صورة وحط اللينك اللي الزرار يودي عليه.</p>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 14 }}>
+          <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+          إظهار البانر في الصفحة الرئيسية
+        </label>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
+          {field("العنوان بالعربي", "titleAr", "مثال: كوليكشن التخرج وصل")}
+          {field("العنوان بالإنجليزي", "titleEn", "Graduation Collection")}
+          {field("النص بالعربي", "textAr")}
+          {field("النص بالإنجليزي", "textEn")}
+          {field("نص الزرار بالعربي", "buttonAr", "شوف الكوليكشن")}
+          {field("نص الزرار بالإنجليزي", "buttonEn", "Shop now")}
+          {field("اللينك", "link", "/shop/frames")}
+        </div>
+        <div style={{ marginTop: 14 }}>
+          <label style={{ display: "grid", gap: 6 }}>صورة البانر
+            <input type="file" accept="image/*" onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (file) setForm({ ...form, image: await compressImageFile(file) });
+            }} />
+          </label>
+          {form.image && <img src={form.image} alt="" style={{ width: 260, maxWidth: "100%", borderRadius: 12, marginTop: 10, display: "block" }} />}
+        </div>
+        <div style={{ marginTop: 22, borderTop: "1px solid #383838", paddingTop: 16 }}>
+          <h4 style={{ marginTop: 0 }}>عدّاد العرض</h4>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
+            <input type="checkbox" checked={form.offerEnabled} onChange={(e) => setForm({ ...form, offerEnabled: e.target.checked })} />
+            إظهار عدّاد العرض في الصفحة الرئيسية
+          </label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
+            {field("نص العرض بالعربي", "offerTextAr", "خصم 30% بيخلص خلال")}
+            {field("نص العرض بالإنجليزي", "offerTextEn", "30% off ends in")}
+            <label style={{ display: "grid", gap: 6 }}>العرض بيخلص إمتى؟
+              <input style={input} type="datetime-local" value={form.offerEndsAt ? form.offerEndsAt.slice(0, 16) : ""} onChange={(e) => setForm({ ...form, offerEndsAt: e.target.value })} />
+            </label>
+          </div>
+        </div>
+        <button style={{ ...btn, marginTop: 16 }} disabled={busy} onClick={save}>حفظ البانر والعدّاد</button>
+        {message && <p style={{ marginBottom: 0 }}>{message}</p>}
+      </div>
+    </div>
+  );
+}
+
+// مراجعة تقييمات العملاء
+export function ReviewsSection({ getAdminToken }) {
+  const [reviews, setReviews] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState("");
+  const load = async () => {
+    try {
+      const token = await getAdminToken();
+      const res = await fetch(`${API_BASE}/api/reviews/admin/all`, { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      if (data.success) setReviews(data.reviews || []);
+    } catch { setMessage("معرفتش أجيب التقييمات."); }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { load(); }, []);
+  const act = async (id, method, body) => {
+    const token = await getAdminToken();
+    await fetch(`${API_BASE}/api/reviews/admin/${id}${method === "PATCH" ? "/approve" : ""}`, {
+      method,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    load();
+  };
+  return (
+    <div dir="rtl" style={{ textAlign: "right" }}>
+      <div style={box}>
+        <h3 style={{ marginTop: 0 }}>تقييمات العملاء</h3>
+        <p style={{ color: "#bbb" }}>التقييم الجديد بيستنى موافقتك قبل ما يظهر في صفحة المنتج.</p>
+        {loading ? <p>بيحمّل…</p> : reviews.length === 0 ? <p>لسه مفيش تقييمات.</p> : reviews.map((r) => (
+          <div key={r.id} style={{ borderBottom: "1px solid #383838", padding: "12px 0" }}>
+            <strong>{r.name}</strong> — {"★".repeat(r.rating)} — <span style={{ color: "#aaa" }}>{r.productCode}</span>
+            {r.comment && <p style={{ margin: "6px 0" }}>{r.comment}</p>}
+            <div style={{ display: "flex", gap: 8 }}>
+              {r.approved
+                ? <button style={ghostBtn} onClick={() => act(r.id, "PATCH", { approved: false })}>اخفي</button>
+                : <button style={btn} onClick={() => act(r.id, "PATCH", { approved: true })}>وافق وانشر</button>}
+              <button style={dangerBtn} onClick={() => window.confirm("تحذف التقييم نهائيًا؟") && act(r.id, "DELETE")}>احذف</button>
+              <span style={{ color: r.approved ? "#4caf80" : "#e6a23c" }}>{r.approved ? "منشور" : "مستني موافقة"}</span>
+            </div>
+          </div>
+        ))}
+        {message && <p>{message}</p>}
+      </div>
+    </div>
+  );
+}
+
+// إعدادات المتجر: شريط إعلان + نصوص الصفحات
+export function SiteSection({ getAdminToken }) {
+  const [form, setForm] = useState({ announcementEnabled: false, announcementAr: "", announcementEn: "", shippingTextAr: "", returnsTextAr: "", faqTextAr: "" });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/site`);
+        const data = await res.json();
+        if (data.site) setForm((prev) => ({ ...prev, ...data.site }));
+      } catch { /* فاضي */ }
+    })();
+  }, []);
+  const save = async () => {
+    setBusy(true); setMessage("");
+    try {
+      const token = await getAdminToken();
+      const res = await fetch(`${API_BASE}/api/site`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Error");
+      setMessage("اتحفظت الإعدادات ✅ حدّث الموقع وهتشوفها.");
+    } catch (err) { setMessage(err.message); }
+    finally { setBusy(false); }
+  };
+  const area = (label, key, hint) => (
+    <label style={{ display: "grid", gap: 6 }}>{label}
+      <textarea style={{ ...input, minHeight: 110 }} value={form[key]} placeholder={hint} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+    </label>
+  );
+  return (
+    <div dir="rtl" style={{ textAlign: "right" }}>
+      <div style={box}>
+        <h3 style={{ marginTop: 0 }}>إعدادات المتجر</h3>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
+          <input type="checkbox" checked={form.announcementEnabled} onChange={(e) => setForm({ ...form, announcementEnabled: e.target.checked })} />
+          إظهار شريط الإعلان فوق الموقع
+        </label>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginBottom: 18 }}>
+          <label style={{ display: "grid", gap: 6 }}>نص الإعلان بالعربي
+            <input style={input} value={form.announcementAr} placeholder="شحن مجاني فوق 1000 جنيه" onChange={(e) => setForm({ ...form, announcementAr: e.target.value })} />
+          </label>
+          <label style={{ display: "grid", gap: 6 }}>نص الإعلان بالإنجليزي
+            <input style={input} value={form.announcementEn} placeholder="Free shipping over 1000 EGP" onChange={(e) => setForm({ ...form, announcementEn: e.target.value })} />
+          </label>
+        </div>
+        <p style={{ color: "#bbb" }}>نصوص الصفحات بالعربي: اكتب النص اللي يعجبك وكل سطر فقرة. لو سيبتها فاضية هتفضل النصوص الافتراضية.</p>
+        <div style={{ display: "grid", gap: 14 }}>
+          {area("صفحة سياسة الشحن", "shippingTextAr", "سيبها فاضية للنص الافتراضي")}
+          {area("صفحة الاسترجاع والاستبدال", "returnsTextAr", "سيبها فاضية للنص الافتراضي")}
+          {area("صفحة الأسئلة الشائعة", "faqTextAr", "سيبها فاضية للنص الافتراضي")}
+        </div>
+        <button style={{ ...btn, marginTop: 16 }} disabled={busy} onClick={save}>حفظ الإعدادات</button>
         {message && <p style={{ marginBottom: 0 }}>{message}</p>}
       </div>
     </div>

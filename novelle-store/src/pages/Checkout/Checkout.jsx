@@ -236,54 +236,54 @@ function Checkout() {
   const createWhatsAppMessage = (result) => {
     const orderItems = (result.items || []).map((item, index) => {
       return (
-        `${index + 1}. ${item.name || item.nameAr || item.productCode}\n` +
-        `Code: ${item.productCode}\n` +
-        (item.sizeLabel ? `Size: ${item.sizeLabel}\n` : "") +
-        `Quantity: ${item.quantity}\n` +
-        `Price: ${formatPrice(item.price)}\n` +
-        `Total: ${formatPrice(item.total)}`
+        `${index + 1}. ${item.nameAr || item.name || item.productCode}\n` +
+        `الكود: ${item.productCode}\n` +
+        (item.sizeLabel ? `المقاس: ${item.sizeLabel}\n` : "") +
+        `الكمية: ${item.quantity}\n` +
+        `السعر: ${formatPrice(item.price)}\n` +
+        `الإجمالي: ${formatPrice(item.total)}`
       );
     });
 
     const message = `
-Hello NOVELLE!
+أهلًا NOVELLE!
 
-I have placed a new order.
+أنا عملت طلب جديد.
 
-ORDER INFORMATION
-Order ID: ${result.orderId}
+بيانات الطلب
+رقم الطلب: ${result.orderId}
 
-CUSTOMER INFORMATION
-Name: ${formData.fullName}
-Phone: ${formData.phone}
-Email: ${formData.email || "Not provided"}
+بيانات العميل
+الاسم: ${formData.fullName}
+رقم التليفون: ${formData.phone}
+الإيميل: ${formData.email || "مش مكتوب"}
 
-SHIPPING ADDRESS
-Governorate: ${formData.governorate}
-City: ${formData.city}
-Address: ${formData.address}
+عنوان الشحن
+المحافظة: ${governorateNames[formData.governorate] || formData.governorate}
+المدينة: ${formData.city}
+العنوان: ${formData.address}
 
-PRODUCTS
+المنتجات
 ${orderItems.join("\n\n")}
 
-PAYMENT SUMMARY
-Subtotal: ${formatPrice(result.subtotal)}
-Coupon Discount: ${formatPrice(result.couponDiscount)}
-Shipping: ${formatPrice(result.shippingCost)}
-Delivery Time: ${result.deliveryDays} days
+ملخص الدفع
+المجموع: ${formatPrice(result.subtotal)}
+خصم الكوبون: ${formatPrice(result.couponDiscount)}
+الشحن: ${formatPrice(result.shippingCost)}
+مدة التوصيل: ${result.deliveryDays} أيام
 
-FINAL TOTAL: ${formatPrice(result.total)}
+الإجمالي النهائي: ${formatPrice(result.total)}
 
-Required Deposit: ${formatPrice(result.depositAmount)}
-Remaining Amount: ${formatPrice(result.remainingAmount)}
+العربون المطلوب: ${formatPrice(result.depositAmount)}
+المبلغ المتبقي: ${formatPrice(result.remainingAmount)}
 
-Deposit Status: Awaiting Confirmation
+حالة العربون: في انتظار التأكيد
 
-${formData.notes ? `Additional Notes: ${formData.notes}` : ""}
+${formData.notes ? `ملاحظات إضافية: ${formData.notes}` : ""}
 
-Please contact me to confirm the order and deposit payment.
+من فضلك تواصل معايا لتأكيد الطلب ودفع العربون.
 
-Thank you!
+شكرًا!
 NOVELLE
     `.trim();
 

@@ -25,12 +25,14 @@ import {
   MapPin,
   Wallet,
   ChevronRight,
+  Trash2,
 } from "lucide-react";
 
 import { auth } from "../../firebase/firebase";
 
 import { API_BASE } from "../../config/api";
-import { AccountsSection, AdminsSection, CategoriesSection, CollectionsSection } from "./AdminV8Sections";
+import { AccountsSection, AdminsSection, BannerSection, CategoriesSection, CollectionsSection, ReviewsSection, SiteSection } from "./AdminV8Sections";
+import { exportCsv } from "../../utils/exportCsv";
 
 const API_URL = `${API_BASE}/api/admin`;
 const SHIPPING_API = `${API_BASE}/api/admin/shipping`;
@@ -52,6 +54,9 @@ const navigation = [
   { id: "collections", label: "المجموعات", icon: Package },
   { id: "admins", label: "الأدمنز", icon: Users },
   { id: "categories", label: "التصنيفات", icon: Package },
+  { id: "banner", label: "بانر الهوم", icon: Package },
+  { id: "reviews", label: "التقييمات", icon: Package },
+  { id: "site", label: "إعدادات المتجر", icon: Settings },
   { id: "coupons", label: "Coupons", icon: TicketPercent },
   { id: "shipping", label: "Shipping", icon: Truck },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
@@ -62,6 +67,7 @@ export default function AdminDashboard() {
   const navigate = useNavigate();
 
   const [orders, setOrders] = useState([]);
+  const [lowStock, setLowStock] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -117,6 +123,11 @@ export default function AdminDashboard() {
       }
 
       setOrders(data.orders || []);
+      try {
+        const pRes = await fetch(`${API_BASE}/api/products/admin/all`, { headers: { Authorization: `Bearer ${token}` } });
+        const pData = await pRes.json();
+        setLowStock((pData.products || []).filter((p) => p.active && Number(p.stock ?? 0) <= 5));
+      } catch { /* تنبيهات اختيارية */ }
     } catch (err) {
       console.error("Fetch Orders Error:", err);
       setError(err.message || "Something went wrong.");
@@ -175,6 +186,25 @@ export default function AdminDashboard() {
     } finally {
       setUpdatingId(null);
     }
+  };
+
+  // DELETE ORDER FOREVER
+  const deleteOrder = async (orderId) => {
+    if (!window.confirm("تحذف الطلب ده نهائيًا؟ هيتمسح من الداشبورد وقاعدة البيانات ومش هيرجع.")) return;
+    try {
+      setUpdatingId(orderId); setError("");
+      const token = await getAdminToken();
+      if (!token) return;
+      const response = await fetch(`${API_URL}/orders/${orderId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "معرفتش أحذف الطلب.");
+      setOrders((previous) => previous.filter((order) => order.id !== orderId));
+      setSelectedOrder((previous) => (previous?.id === orderId ? null : previous));
+    } catch (err) { setError(err.message || "معرفتش أحذف الطلب."); }
+    finally { setUpdatingId(null); }
   };
 
   // UPDATE DEPOSIT STATUS
@@ -304,6 +334,9 @@ export default function AdminDashboard() {
     collections: "المجموعات",
     admins: "الأدمنز",
     categories: "التصنيفات",
+    banner: "بانر الصفحة الرئيسية",
+    reviews: "تقييمات العملاء",
+    site: "إعدادات المتجر",
     shipping: "Shipping Management",
     analytics: "Store Analytics",
     settings: "Store Settings",
@@ -894,6 +927,19 @@ export default function AdminDashboard() {
 
           {activeSection === "dashboard" && (
             <>
+              {(pendingOrders > 0 || lowStock.length > 0) && (
+                <div dir="rtl" style={{ background: "#3a2a12", border: "1px solid #e6a23c", borderRadius: 12, padding: 16, marginBottom: 16, textAlign: "right" }}>
+                  <strong>تنبيهات:</strong>
+                  {pendingOrders > 0 && <div>عندك {pendingOrders} طلب جديد مستني التأكيد.</div>}
+                  {lowStock.length > 0 && <div>{lowStock.length} منتج مخزونه 5 أو أقل: {lowStock.slice(0, 5).map((p) => `${p.nameAr || p.name} (${p.stock ?? 0})`).join("، ")}{lowStock.length > 5 ? "…" : ""}</div>}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 10, marginBottom: 16 }} dir="rtl">
+                <button className="admin-btn" onClick={() => exportCsv("novelle-orders.csv", [
+                  ["رقم الطلب", "العميل", "التليفون", "المحافظة", "الإجمالي", "الحالة", "التاريخ"],
+                  ...orders.map((o) => [o.id, o.customer?.fullName || "", o.customer?.phone || "", o.customer?.governorate || "", o.total || 0, o.status || "", formatDate(o.createdAt)]),
+                ])}>تصدير الطلبات Excel</button>
+              </div>
               <div className="admin-heading">
                 <h1>Dashboard Overview</h1>
                 <p>
@@ -971,6 +1017,7 @@ export default function AdminDashboard() {
                 formatPrice={formatPrice}
                 formatDate={formatDate}
                 updateOrderStatus={updateOrderStatus}
+                deleteOrder={deleteOrder}
                 updatingId={updatingId}
                 setSelectedOrder={setSelectedOrder}
                 title="Recent Orders"
@@ -993,6 +1040,7 @@ export default function AdminDashboard() {
                 formatPrice={formatPrice}
                 formatDate={formatDate}
                 updateOrderStatus={updateOrderStatus}
+                deleteOrder={deleteOrder}
                 updatingId={updatingId}
                 setSelectedOrder={setSelectedOrder}
                 title="All Orders"
@@ -1032,6 +1080,18 @@ export default function AdminDashboard() {
             <CategoriesSection getAdminToken={getAdminToken} />
           )}
 
+          {activeSection === "banner" && (
+            <BannerSection getAdminToken={getAdminToken} />
+          )}
+
+          {activeSection === "reviews" && (
+            <ReviewsSection getAdminToken={getAdminToken} />
+          )}
+
+          {activeSection === "site" && (
+            <SiteSection getAdminToken={getAdminToken} />
+          )}
+
           {activeSection === "admins" && (
             <AdminsSection getAdminToken={getAdminToken} />
           )}
@@ -1045,11 +1105,7 @@ export default function AdminDashboard() {
           {/* ANALYTICS */}
 
           {activeSection === "analytics" && (
-            <ComingSoon
-              title="Store Analytics"
-              description="Track store revenue, orders, best-selling products and customer statistics."
-              icon={BarChart3}
-            />
+            <AnalyticsSection orders={orders} formatPrice={formatPrice} />
           )}
 
           {/* SETTINGS */}
@@ -1149,6 +1205,10 @@ export default function AdminDashboard() {
               <strong>Final Total</strong>
               {formatPrice(selectedOrder.total)}
             </div>
+
+            <button className="admin-btn" style={{ margin: "10px 0" }} onClick={() => printInvoice(selectedOrder)}>
+              طباعة فاتورة / ملصق شحن
+            </button>
 
             {/* DEPOSIT */}
 
@@ -1897,12 +1957,32 @@ function ShippingManagement() {
 // ORDERS TABLE COMPONENT
 // ==========================================
 
+
+function printInvoice(order) {
+  const items = (order.items || []).map((item, i) =>
+    `<tr><td>${i + 1}</td><td>${item.nameAr || item.name || item.productCode}${item.sizeLabel ? ` — مقاس ${item.sizeLabel}` : ""}</td><td>${item.productCode}</td><td>${item.quantity}</td><td>${item.price} ج.م</td><td>${item.total} ج.م</td></tr>`).join("");
+  const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>فاتورة ${order.id}</title>
+  <style>body{font-family:Arial,sans-serif;padding:28px;color:#111}h1{margin:0}.muted{color:#555}table{width:100%;border-collapse:collapse;margin:18px 0}td,th{border:1px solid #ccc;padding:9px;text-align:right}.total{font-size:20px;font-weight:bold}.label{border:2px dashed #111;padding:16px;margin-top:28px}</style></head>
+  <body><h1>NOVELLE</h1><p class="muted">فاتورة طلب رقم ${order.id}</p>
+  <p><strong>العميل:</strong> ${order.customer?.fullName || ""}<br><strong>التليفون:</strong> ${order.customer?.phone || ""}<br>
+  <strong>العنوان:</strong> ${order.customer?.governorate || ""} — ${order.customer?.city || ""} — ${order.customer?.address || ""}</p>
+  <table><thead><tr><th>#</th><th>المنتج</th><th>الكود</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${items}</tbody></table>
+  <p>المجموع: ${order.subtotal || 0} ج.م — خصم الكوبون: ${order.couponDiscount || 0} ج.م — الشحن: ${order.shippingCost || 0} ج.م</p>
+  <p class="total">الإجمالي النهائي: ${order.total || 0} ج.م</p>
+  <p>العربون: ${order.depositAmount || 0} ج.م — المتبقي عند الاستلام: ${order.remainingAmount || 0} ج.م</p>
+  <div class="label"><strong>ملصق شحن</strong><br>${order.customer?.fullName || ""} — ${order.customer?.phone || ""}<br>${order.customer?.governorate || ""} — ${order.customer?.city || ""} — ${order.customer?.address || ""}<br>المطلوب تحصيله: ${order.remainingAmount || order.total || 0} ج.م</div>
+  <script>window.onload=()=>window.print()</script></body></html>`;
+  const win = window.open("", "_blank");
+  if (win) { win.document.write(html); win.document.close(); }
+}
+
 function OrdersTable({
   orders,
   loading,
   formatPrice,
   formatDate,
   updateOrderStatus,
+  deleteOrder,
   updatingId,
   setSelectedOrder,
   title,
@@ -2004,6 +2084,29 @@ function OrdersTable({
                         onClick={() => setSelectedOrder(order)}
                       >
                         <Eye size={15} />
+                      </button>{" "}
+                      <button
+                        className="view-order-btn"
+                        title="واتساب العميل"
+                        style={{ color: "#4caf80" }}
+                        onClick={() => {
+                          const phone = String(order.customer?.phone || "").replace(/\D/g, "");
+                          const intl = phone.startsWith("20") ? phone : `20${phone.replace(/^0/, "")}`;
+                          const statusLabel = currentStatus.label;
+                          const msg = `أهلًا ${order.customer?.fullName || ""}، معاك Novelle بخصوص طلبك رقم ${String(order.id).slice(0, 8)}، حالة الطلب دلوقتي: ${statusLabel}. الإجمالي ${order.total || ""} جنيه.`;
+                          window.open(`https://wa.me/${intl}?text=${encodeURIComponent(msg)}`, "_blank");
+                        }}
+                      >
+                        واتساب
+                      </button>{" "}
+                      <button
+                        className="view-order-btn"
+                        title="حذف الطلب نهائيًا"
+                        style={{ color: "#e45b5b" }}
+                        disabled={updatingId === order.id}
+                        onClick={() => deleteOrder(order.id)}
+                      >
+                        <Trash2 size={15} />
                       </button>
                     </td>
                   </tr>
@@ -2017,6 +2120,76 @@ function OrdersTable({
   );
 }
 
+
+
+// ==========================================
+// ANALYTICS (إحصائيات من الطلبات الحالية)
+// ==========================================
+
+function AnalyticsSection({ orders, formatPrice }) {
+  const valid = orders.filter((o) => o.status !== "cancelled");
+  const orderDate = (o) => o.createdAt?._seconds ? new Date(o.createdAt._seconds * 1000) : new Date(o.createdAt || 0);
+  const now = new Date();
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const periods = [
+    { label: "النهاردة", from: startOfDay },
+    { label: "آخر 7 أيام", from: new Date(now - 7 * 86400000) },
+    { label: "آخر 30 يوم", from: new Date(now - 30 * 86400000) },
+    { label: "كل الوقت", from: new Date(0) },
+  ].map((period) => {
+    const list = valid.filter((o) => orderDate(o) >= period.from);
+    return { ...period, count: list.length, revenue: list.reduce((t, o) => t + Number(o.total || 0), 0) };
+  });
+
+  const productCounts = new Map();
+  const govCounts = new Map();
+  valid.forEach((o) => {
+    (o.items || []).forEach((item) => {
+      const key = item.nameAr || item.name || item.productCode || "منتج";
+      productCounts.set(key, (productCounts.get(key) || 0) + Number(item.quantity || 1));
+    });
+    const gov = o.customer?.governorate || "غير معروف";
+    govCounts.set(gov, (govCounts.get(gov) || 0) + 1);
+  });
+  const topProducts = [...productCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const topGovs = [...govCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const avgOrder = valid.length ? valid.reduce((t, o) => t + Number(o.total || 0), 0) / valid.length : 0;
+
+  const card = { background: "#191919", border: "1px solid #383838", borderRadius: 12, padding: 16 };
+  return (
+    <div dir="rtl" style={{ textAlign: "right" }}>
+      <div className="admin-heading"><h1>إحصائيات المتجر</h1><p>من الطلبات المسجلة، من غير الملغية.</p></div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12 }}>
+        {periods.map((period) => (
+          <div key={period.label} style={card}>
+            <div style={{ color: "#aaa" }}>{period.label}</div>
+            <div style={{ fontSize: 24, fontWeight: 700 }}>{formatPrice(period.revenue)}</div>
+            <div style={{ color: "#aaa" }}>{period.count} طلب</div>
+          </div>
+        ))}
+        <div style={card}>
+          <div style={{ color: "#aaa" }}>متوسط قيمة الطلب</div>
+          <div style={{ fontSize: 24, fontWeight: 700 }}>{formatPrice(Math.round(avgOrder))}</div>
+          <div style={{ color: "#aaa" }}>{valid.length} طلب صالح</div>
+        </div>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12, marginTop: 12 }}>
+        <div style={card}>
+          <h3 style={{ marginTop: 0 }}>أكتر منتجات اتباعت</h3>
+          {topProducts.length ? topProducts.map(([name, qty]) => (
+            <div key={name} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid #2c2c2c" }}><span>{name}</span><strong>{qty}</strong></div>
+          )) : <p style={{ color: "#aaa" }}>لسه مفيش مبيعات.</p>}
+        </div>
+        <div style={card}>
+          <h3 style={{ marginTop: 0 }}>أكتر محافظات بتطلب</h3>
+          {topGovs.length ? topGovs.map(([name, qty]) => (
+            <div key={name} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid #2c2c2c" }}><span>{name}</span><strong>{qty} طلب</strong></div>
+          )) : <p style={{ color: "#aaa" }}>لسه مفيش طلبات.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // ==========================================
 // CUSTOMERS TABLE COMPONENT

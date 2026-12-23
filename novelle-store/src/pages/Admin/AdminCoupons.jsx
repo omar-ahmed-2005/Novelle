@@ -24,6 +24,7 @@ import {
 import { auth } from "../../firebase/firebase";
 
 import { API_BASE } from "../../config/api";
+import { useCategories } from "../../hooks/useCategories";
 
 const API_URL = `${API_BASE}/api/coupons`;
 
@@ -35,9 +36,11 @@ const initialForm = {
   usageLimit: 0,
   startDate: "",
   expiryDate: "",
+  category: "",
 };
 
 export default function AdminCoupons() {
+  const categoryTree = useCategories();
   const navigate = useNavigate();
 
   const [coupons, setCoupons] = useState([]);
@@ -140,6 +143,7 @@ export default function AdminCoupons() {
       expiryDate: coupon.expiryDate
         ? new Date(coupon.expiryDate).toISOString().slice(0, 16)
         : "",
+      category: coupon.category || "",
     });
 
     setError("");
@@ -164,7 +168,8 @@ export default function AdminCoupons() {
 
       const payload = {
         discountType: formData.discountType,
-        discountValue: Number(formData.discountValue),
+        discountValue: Number(formData.discountValue || 0),
+        category: formData.category || "",
         minimumOrder: Number(formData.minimumOrder),
         usageLimit: Number(formData.usageLimit),
         startDate: formData.startDate
@@ -310,9 +315,11 @@ export default function AdminCoupons() {
 
   // FORMAT DISCOUNT
   const formatDiscount = (coupon) => {
-    return coupon.discountType === "percentage"
+    if (coupon.discountType === "freeShipping") return "شحن مجاني";
+    const base = coupon.discountType === "percentage"
       ? `${coupon.discountValue}%`
       : `${coupon.discountValue} EGP`;
+    return coupon.category ? `${base} (${coupon.category})` : base;
   };
 
   // STATS
@@ -946,6 +953,10 @@ export default function AdminCoupons() {
                   <option value="fixed">
                     Fixed Amount (EGP)
                   </option>
+
+                  <option value="freeShipping">
+                    شحن مجاني
+                  </option>
                 </select>
               </div>
 
@@ -971,8 +982,19 @@ export default function AdminCoupons() {
                       : undefined
                   }
                   step="0.01"
-                  required
+                  required={formData.discountType !== "freeShipping"}
+                  disabled={formData.discountType === "freeShipping"}
                 />
+              </div>
+
+              <div className="coupon-field">
+                <label>مخصص لتصنيف (اختياري)</label>
+                <select name="category" value={formData.category} onChange={handleChange}>
+                  <option value="">كل المنتجات</option>
+                  {categoryTree.map((node) => (
+                    <option key={node.id} value={node.id}>{node.ar} بس</option>
+                  ))}
+                </select>
               </div>
 
               {/* MINIMUM ORDER */}

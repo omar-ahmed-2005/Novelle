@@ -67,6 +67,8 @@ function Shop() {
     searchParams.get("view") !== "all";
 
   const [searchTerm, setSearchTerm] = useState("");
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
   const [sortBy, setSortBy] = useState("featured");
 
   // فلتر الخصم من بانر "دلع نفسك": /shop?discount=30
@@ -166,9 +168,14 @@ function Shop() {
     const matchesDiscount =
       !minDiscount || Number(product.discount || 0) >= minDiscount;
 
+    const matchesPrice =
+      (minPrice === "" || product.price >= Number(minPrice)) &&
+      (maxPrice === "" || product.price <= Number(maxPrice));
+
     return (
       matchesCategory &&
       matchesDiscount &&
+      matchesPrice &&
       (matchesCode ||
         matchesName ||
         matchesCategoryName ||
@@ -177,14 +184,24 @@ function Shop() {
   });
 
   // SORT PRODUCTS
-  if (minDiscount && sortBy === "featured") {
-    // ترتيب عشوائي ثابت طول الزيارة لمنتجات الخصم
+  if (sortBy === "featured") {
+    // عرض الكل عشوائي: ترتيب مختلف كل زيارة، ثابت طول ما العميل بيتصفح،
+    // ومش بترتيب الإضافة. المفتاح من كود المنتج فالفلترة ما بتلخبطش الترتيب.
     filteredProducts = filteredProducts
-      .map((product, index) => ({
-        product,
-        key: Math.sin(shuffleSeed * 1000 + index * 7919),
-      }))
-      .sort((a, b) => a.key - b.key)
+      .map((product) => {
+        let hash = shuffleSeed * 100000;
+        const code = String(product.productCode || "");
+        for (let i = 0; i < code.length; i += 1) hash = (hash * 31 + code.charCodeAt(i)) % 1000003;
+        return { product, key: hash };
+      })
+      .sort((a, b) => {
+        const ao = Number(a.product.sortOrder || 0);
+        const bo = Number(b.product.sortOrder || 0);
+        if (ao > 0 && bo > 0) return ao - bo;
+        if (ao > 0) return -1;
+        if (bo > 0) return 1;
+        return a.key - b.key;
+      })
       .map(({ product }) => product);
   } else if (sortBy === "price-low") {
     filteredProducts.sort((a, b) => a.price - b.price);
@@ -193,11 +210,6 @@ function Shop() {
   } else if (sortBy === "newest") {
     filteredProducts.sort(
       (a, b) => Number(b.isNew) - Number(a.isNew)
-    );
-  } else if (sortBy === "featured") {
-    filteredProducts.sort(
-      (a, b) =>
-        Number(b.isBestSeller) - Number(a.isBestSeller)
     );
   }
 
@@ -355,7 +367,7 @@ function Shop() {
 
             {/* SEARCH */}
 
-            <div className="shop-search">
+            <div className="shop-search" style={{ position: "relative" }}>
               <Search size={17} />
 
               <input
@@ -367,7 +379,40 @@ function Shop() {
                 }
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
+                list="shop-search-suggestions"
               />
+              {searchTerm.trim().length >= 2 && (
+                <div style={{ position: "absolute", top: "110%", insetInlineStart: 0, minWidth: 260, maxWidth: 340, background: "#1d1d1f", border: "1px solid #444", borderRadius: 12, overflow: "hidden", zIndex: 50, boxShadow: "0 12px 32px rgba(0,0,0,.35)" }}>
+                  {products
+                    .filter((product) => {
+                      const q = searchTerm.trim().toLowerCase();
+                      return (product.name || "").toLowerCase().includes(q) || (product.nameAr || "").includes(searchTerm.trim()) || (product.productCode || "").toLowerCase().includes(q);
+                    })
+                    .slice(0, 6)
+                    .map((product) => (
+                      <button key={product.productCode} type="button"
+                        onClick={() => setSearchTerm(isArabic ? product.nameAr || product.name : product.name)}
+                        style={{ display: "flex", gap: 10, alignItems: "center", width: "100%", textAlign: "start", background: "transparent", border: "none", borderBottom: "1px solid #333", color: "#f7f5f2", padding: "9px 12px", cursor: "pointer" }}>
+                        {product.image && <img src={product.image} alt="" style={{ width: 38, height: 38, objectFit: "cover", borderRadius: 8 }} />}
+                        <span>
+                          <strong style={{ display: "block" }}>{isArabic ? product.nameAr || product.name : product.name}</strong>
+                          <small style={{ color: "#aaa" }}>{product.productCode} — {product.price.toLocaleString("en-EG")} {isArabic ? "ج.م" : "EGP"}</small>
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="number" min="0" placeholder={isArabic ? "السعر من" : "Min price"} value={minPrice} onChange={(e) => setMinPrice(e.target.value)} style={{ width: 95, padding: 9, borderRadius: 8 }} />
+              <span>—</span>
+              <input type="number" min="0" placeholder={isArabic ? "لحد" : "Max price"} value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} style={{ width: 95, padding: 9, borderRadius: 8 }} />
+              {(minPrice || maxPrice) && (
+                <button type="button" onClick={() => { setMinPrice(""); setMaxPrice(""); }} style={{ padding: "8px 10px", borderRadius: 8, cursor: "pointer" }}>
+                  {isArabic ? "امسح" : "Clear"}
+                </button>
+              )}
             </div>
 
             {/* SORT */}

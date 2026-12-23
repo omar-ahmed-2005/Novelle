@@ -32,6 +32,18 @@ router.get("/orders", verifyAdmin, async (req, res) => {
   }
 });
 
+
+// حذف طلب نهائيًا - ADMIN (بيتمسح من قاعدة البيانات خالص)
+router.delete("/orders/:id", verifyAdmin, async (req, res) => {
+  try {
+    await db.collection("orders").doc(req.params.id).delete();
+    return res.status(200).json({ success: true, message: "اتحذف الطلب نهائيًا." });
+  } catch (error) {
+    console.error("Delete Order Error:", error);
+    return res.status(500).json({ success: false, message: "معرفتش أحذف الطلب." });
+  }
+});
+
 // UPDATE ORDER STATUS
 // الإلغاء بيرجّع المخزون واستخدام الكوبون مرة واحدة بس (أعلام على الطلب)،
 // والرجوع من الإلغاء بيحجز المخزون من جديد لو متاح — كله في transaction.

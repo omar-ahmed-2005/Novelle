@@ -31,6 +31,7 @@ import {
 
 import { API_BASE } from "../../config/api";
 import { useCategories } from "../../hooks/useCategories";
+import { exportCsv } from "../../utils/exportCsv";
 
 const API_URL = `${API_BASE}/api/products`;
 
@@ -47,6 +48,8 @@ const initialForm = {
   isBestSeller: false,
   isNew: false,
   sizes: [],
+  customId: "",
+  sortOrder: "0",
 };
 
 const newSizeRow = () => ({
@@ -70,6 +73,93 @@ export default function AdminProducts() {
   const [showForm, setShowForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [form, setForm] = useState(initialForm);
+  const [selected, setSelected] = useState([]);
+  const [bulkDiscount, setBulkDiscount] = useState("30");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkPrice, setBulkPrice] = useState("");
+  const [bulkStock, setBulkStock] = useState("");
+  const [filterCategory, setFilterCategory] = useState("");
+  const [filterStock, setFilterStock] = useState("all");
+  const [filterStatus, setFilterStatus] = useState("all");
+
+  const applyBulk = async (updates, label) => {
+    if (!selected.length) return;
+    setBulkBusy(true); setError(""); setSuccess("");
+    try {
+      const token = await getAdminToken();
+      const response = await fetch(`${API_URL}/bulk`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ productCodes: selected, updates }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "معرفتش أعدّل.");
+      setSuccess(`${label} لـ ${data.updated} منتج ✅`);
+      setSelected([]);
+      await fetchProducts();
+    } catch (err) { setError(err.message); }
+    finally { setBulkBusy(false); }
+  };
+
+  const toggleSelected = (code) =>
+    setSelected((prev) => (prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]));
+
+  const duplicateProduct = async (product) => {
+    if (!window.confirm(`تنسخ «${product.nameAr || product.name}» كمنتج جديد؟`)) return;
+    try {
+      const token = await getAdminToken();
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: `${product.name} (Copy)`,
+          nameAr: product.nameAr ? `${product.nameAr} (نسخة)` : "",
+          price: product.price,
+          category: product.category,
+          categoryPath: getProductCategoryPath(product),
+          description: product.description || "",
+          descriptionAr: product.descriptionAr || "",
+          stock: product.stock || 0,
+          discount: product.discount || 0,
+          image: product.image || "",
+          isBestSeller: product.isBestSeller === true,
+          isNew: product.isNew === true,
+          sizes: product.sizes || [],
+          sortOrder: 0,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "معرفتش أنسخ المنتج.");
+      setSuccess(`اتنسخ المنتج، الـ ID الجديد ${data.product.productCode} ✅ عدّل اسمه وصورته براحتك.`);
+      await fetchProducts();
+    } catch (err) { setError(err.message); }
+  };
+
+  const exportProducts = () => {
+    exportCsv("novelle-products.csv", [
+      ["الكود", "الاسم", "الاسم بالعربي", "التصنيف", "السعر", "الخصم %", "المخزون", "الحالة"],
+      ...filteredProducts.map((p) => [p.productCode, p.name, p.nameAr || "", (p.categoryPath || []).join("/"), p.price, p.discount || 0, p.stock ?? 0, p.active ? "ظاهر" : "مخفي"]),
+    ]);
+  };
+
+  const applyBulkDiscount = async () => {
+    if (!selected.length) return;
+    setBulkBusy(true); setError(""); setSuccess("");
+    try {
+      const token = await getAdminToken();
+      const response = await fetch(`${API_URL}/bulk-discount`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ productCodes: selected, discount: Number(bulkDiscount) }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "معرفتش أعدّل الخصم.");
+      setSuccess(`اتعدّل خصم ${data.updated} منتج لـ ${data.discount}% ✅`);
+      setSelected([]);
+      await fetchProducts();
+    } catch (err) { setError(err.message); }
+    finally { setBulkBusy(false); }
+  };
 
   // Get Admin Token
   const getAdminToken = async () => {
@@ -257,6 +347,7 @@ export default function AdminProducts() {
       descriptionAr: product.descriptionAr || "",
       stock: String(product.stock ?? 0),
       discount: String(product.discount ?? 0),
+      sortOrder: String(product.sortOrder ?? 0),
       image: product.image || "",
       isBestSeller: product.isBestSeller === true,
       isNew: product.isNew === true,
@@ -338,6 +429,8 @@ export default function AdminProducts() {
         isBestSeller: form.isBestSeller === true,
         isNew: form.isNew === true,
         sizes: cleanSizes,
+        productCode: editingProduct ? undefined : form.customId.trim() || undefined,
+        sortOrder: Number(form.sortOrder || 0),
       };
 
       const isEditing = Boolean(editingProduct);
@@ -491,12 +584,22 @@ export default function AdminProducts() {
   // Search Products
   const filteredProducts = products.filter((product) => {
     const value = search.toLowerCase();
-
-    return (
+    const matchesSearch =
       product.name?.toLowerCase().includes(value) ||
       product.nameAr?.toLowerCase().includes(value) ||
-      product.productCode?.toLowerCase().includes(value)
-    );
+      product.productCode?.toLowerCase().includes(value);
+    const path = getProductCategoryPath(product);
+    const matchesCategory = !filterCategory || path[0] === filterCategory;
+    const stock = Number(product.stock ?? 0);
+    const matchesStock =
+      filterStock === "all" ||
+      (filterStock === "low" && stock > 0 && stock <= 5) ||
+      (filterStock === "out" && stock === 0);
+    const matchesStatus =
+      filterStatus === "all" ||
+      (filterStatus === "active" && product.active) ||
+      (filterStatus === "hidden" && !product.active);
+    return matchesSearch && matchesCategory && matchesStock && matchesStatus;
   });
 
   // Format Price
@@ -942,6 +1045,47 @@ export default function AdminProducts() {
           </div>
         </div>
 
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "12px 0" }} dir="rtl">
+          <strong>تعديل خصم جماعي:</strong>
+          <span>علّم على المنتجات اللي عاوزها ({selected.length} متعلم)</span>
+          <input type="number" min="0" max="100" value={bulkDiscount} onChange={(e) => setBulkDiscount(e.target.value)} style={{ width: 80, padding: 8, borderRadius: 8 }} />
+          <span>%</span>
+          <button type="button" disabled={!selected.length || bulkBusy} onClick={applyBulkDiscount} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer" }}>
+            {bulkBusy ? "بيعدّل…" : "طبّق الخصم على المتعلم عليهم"}
+          </button>
+          {selected.length > 0 && <button type="button" onClick={() => setSelected([])} style={{ padding: "8px 12px", borderRadius: 8, cursor: "pointer" }}>شيل التعليم</button>}
+          <span style={{ width: "100%" }} />
+          <strong>سعر جماعي:</strong>
+          <input type="number" min="0" placeholder="السعر" value={bulkPrice} onChange={(e) => setBulkPrice(e.target.value)} style={{ width: 100, padding: 8, borderRadius: 8 }} />
+          <button type="button" disabled={!selected.length || bulkBusy || bulkPrice === ""} onClick={() => applyBulk({ price: Number(bulkPrice) }, "اتعدّل السعر")} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer" }}>طبّق السعر</button>
+          <strong>مخزون جماعي:</strong>
+          <input type="number" min="0" placeholder="المخزون" value={bulkStock} onChange={(e) => setBulkStock(e.target.value)} style={{ width: 100, padding: 8, borderRadius: 8 }} />
+          <button type="button" disabled={!selected.length || bulkBusy || bulkStock === ""} onClick={() => applyBulk({ stock: Number(bulkStock) }, "اتعدّل المخزون")} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer" }}>طبّق المخزون</button>
+          <button type="button" disabled={!selected.length || bulkBusy} onClick={() => applyBulk({ active: false }, "اتخفى")} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer" }}>اخفي المتعلم عليهم</button>
+          <button type="button" disabled={!selected.length || bulkBusy} onClick={() => applyBulk({ active: true }, "اتظهر")} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer" }}>اظهر المتعلم عليهم</button>
+        </div>
+
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "12px 0" }} dir="rtl">
+          <strong>فلترة:</strong>
+          <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} style={{ padding: 8, borderRadius: 8 }}>
+            <option value="">كل التصنيفات</option>
+            {categoryTree.map((node) => <option key={node.id} value={node.id}>{node.ar}</option>)}
+          </select>
+          <select value={filterStock} onChange={(e) => setFilterStock(e.target.value)} style={{ padding: 8, borderRadius: 8 }}>
+            <option value="all">كل المخزون</option>
+            <option value="low">قرب يخلص (5 أو أقل)</option>
+            <option value="out">خلص من المخزون</option>
+          </select>
+          <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ padding: 8, borderRadius: 8 }}>
+            <option value="all">الظاهر والمخفي</option>
+            <option value="active">الظاهر بس</option>
+            <option value="hidden">المخفي بس</option>
+          </select>
+          <span>النتيجة: {filteredProducts.length} منتج</span>
+          <button type="button" onClick={() => setSelected(filteredProducts.map((p) => p.productCode))} style={{ padding: "8px 12px", borderRadius: 8, cursor: "pointer" }}>علّم على نتيجة الفلترة كلها</button>
+          <button type="button" onClick={exportProducts} style={{ padding: "8px 12px", borderRadius: 8, cursor: "pointer" }}>تصدير Excel</button>
+        </div>
+
         <div className="products-table-wrapper">
           {loading ? (
             <div className="products-empty">
@@ -957,6 +1101,7 @@ export default function AdminProducts() {
             <table className="products-table">
               <thead>
                 <tr>
+                  <th></th>
                   <th>Product ID</th>
                   <th>Product Name</th>
                   <th>Category</th>
@@ -971,6 +1116,9 @@ export default function AdminProducts() {
               <tbody>
                 {filteredProducts.map((product) => (
                   <tr key={product.productCode}>
+                    <td>
+                      <input type="checkbox" checked={selected.includes(product.productCode)} onChange={() => toggleSelected(product.productCode)} />
+                    </td>
                     <td className="product-code">
                       {product.productCode}
                     </td>
@@ -1045,6 +1193,14 @@ export default function AdminProducts() {
                         </button>
 
                         <button
+                          className="product-icon-btn"
+                          title="نسخ المنتج"
+                          onClick={() => duplicateProduct(product)}
+                        >
+                          نسخ
+                        </button>
+
+                        <button
                           className="product-icon-btn product-delete-btn"
                           title="حذف المنتج نهائيًا"
                           onClick={() => deleteProduct(product)}
@@ -1095,6 +1251,19 @@ export default function AdminProducts() {
                     maxLength={120}
                   />
                 </div>
+
+                {!editingProduct && (
+                  <div className="product-form-group">
+                    <label>ID المنتج (اختياري — سيبه فاضي وهيتعمل تلقائي NVL-xxxx)</label>
+                    <input
+                      name="customId"
+                      value={form.customId}
+                      onChange={handleChange}
+                      placeholder="مثال: GRAD-2026"
+                      maxLength={40}
+                    />
+                  </div>
+                )}
 
                 <div className="product-form-group">
                   <label>Product Name (Arabic)</label>
@@ -1188,6 +1357,11 @@ export default function AdminProducts() {
                     step="1"
                     required
                   />
+                </div>
+
+                <div className="product-form-group">
+                  <label>ترتيب الظهور (0 = عادي، 1 يطلع الأول، 2 اللي بعده...)</label>
+                  <input type="number" name="sortOrder" value={form.sortOrder} onChange={handleChange} min="0" step="1" />
                 </div>
 
                 <div className="product-form-group">

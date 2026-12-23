@@ -34,6 +34,11 @@ function sanitizeCategoryTree(tree) {
       if (!SLUG.test(id) || seen.has(id) || !ar) return null;
       seen.add(id);
       const clean = { id, ar, en: en || ar };
+      if (node.showOnHome === true) {
+        clean.showOnHome = true;
+        clean.homeOrder = Math.min(999, Math.max(0, parseInt(node.homeOrder, 10) || 0));
+        clean.homeCount = Math.min(24, Math.max(1, parseInt(node.homeCount, 10) || 4));
+      }
       if (Array.isArray(node.children) && node.children.length) {
         const children = cleanLevel(node.children, depth + 1);
         if (!children) return null;

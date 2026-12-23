@@ -278,6 +278,7 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
     let subtotal = 0;
     let couponDiscount = 0;
     let finalTotal = 0;
+    let effectiveShippingCost = shippingCost;
     let couponDetails = null;
     let depositAmount = 0;
     let remainingAmount = 0;
@@ -454,6 +455,7 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
           productCode: item.productCode,
           name: product.name || "",
           nameAr: product.nameAr || "",
+          categoryPath: product.categoryPath || [product.category].filter(Boolean),
           sizeId: selectedSize ? selectedSize.id : null,
           sizeLabel: selectedSize ? selectedSize.label : null,
           originalPrice,
@@ -549,6 +551,7 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
       // --- الكوبون ---
       couponDiscount = 0;
       couponDetails = null;
+      let freeShippingCoupon = false;
 
       if (coupon) {
         if (coupon.active !== true) throw new Error("COUPON_INACTIVE");
@@ -582,21 +585,34 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
 
         const discountValue = Number(coupon.discountValue);
 
-        if (!Number.isFinite(discountValue) || discountValue <= 0) {
-          throw new Error("INVALID_COUPON_VALUE");
+        // كوبون تصنيف: الخصم على منتجات التصنيف ده بس
+        let eligibleSubtotal = subtotal;
+        if (coupon.category) {
+          eligibleSubtotal = verifiedItems
+            .filter((item) => Array.isArray(item.categoryPath) && item.categoryPath[0] === coupon.category)
+            .reduce((total, item) => total + Number(item.total || 0), 0);
+          if (eligibleSubtotal <= 0) throw new Error("COUPON_CATEGORY_MISMATCH");
         }
 
-        if (coupon.discountType === "percentage") {
-          if (discountValue > 100) throw new Error("INVALID_COUPON_VALUE");
-          couponDiscount = subtotal * (discountValue / 100);
-        } else if (coupon.discountType === "fixed") {
-          couponDiscount = discountValue;
+        if (coupon.discountType === "freeShipping") {
+          couponDiscount = 0;
+          freeShippingCoupon = true;
         } else {
-          throw new Error("INVALID_COUPON_TYPE");
+          if (!Number.isFinite(discountValue) || discountValue <= 0) {
+            throw new Error("INVALID_COUPON_VALUE");
+          }
+          if (coupon.discountType === "percentage") {
+            if (discountValue > 100) throw new Error("INVALID_COUPON_VALUE");
+            couponDiscount = eligibleSubtotal * (discountValue / 100);
+          } else if (coupon.discountType === "fixed") {
+            couponDiscount = discountValue;
+          } else {
+            throw new Error("INVALID_COUPON_TYPE");
+          }
         }
 
         couponDiscount = Number(
-          Math.min(couponDiscount, subtotal).toFixed(2)
+          Math.min(couponDiscount, eligibleSubtotal).toFixed(2)
         );
 
         couponDetails = {
@@ -611,7 +627,8 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
       const productsTotal = Number(
         Math.max(0, subtotal - couponDiscount).toFixed(2)
       );
-      finalTotal = Number((productsTotal + shippingCost).toFixed(2));
+      effectiveShippingCost = freeShippingCoupon ? 0 : shippingCost;
+      finalTotal = Number((productsTotal + effectiveShippingCost).toFixed(2));
       depositAmount = Math.min(DEPOSIT_AMOUNT, finalTotal);
       remainingAmount = Number(
         Math.max(0, finalTotal - depositAmount).toFixed(2)
@@ -681,11 +698,11 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
         shipping: {
           zoneId: shippingZoneDoc.id,
           governorate,
-          cost: shippingCost,
+          cost: effectiveShippingCost,
           deliveryDays,
           notes: shippingZone.notes || "",
         },
-        shippingCost,
+        shippingCost: effectiveShippingCost,
         deliveryDays,
         total: finalTotal,
         depositAmount,
@@ -723,14 +740,14 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
       orderId: orderRef.id,
       subtotal,
       couponDiscount,
-      shippingCost,
+      shippingCost: effectiveShippingCost,
       deliveryDays,
       total: finalTotal,
       depositAmount,
       remainingAmount,
       depositStatus: "awaiting_confirmation",
       coupon: couponDetails,
-      shipping: { governorate, cost: shippingCost, deliveryDays },
+      shipping: { governorate, cost: effectiveShippingCost, deliveryDays },
       items: verifiedItems,
     });
   } catch (error) {

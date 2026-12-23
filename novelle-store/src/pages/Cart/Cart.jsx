@@ -88,6 +88,10 @@ function Cart() {
         body: JSON.stringify({
           code,
           orderAmount: cartTotal,
+          items: cartItems.map((item) => ({
+            categoryPath: item.categoryPath || [item.category].filter(Boolean),
+            total: Number(item.price || 0) * Number(item.quantity || 1),
+          })),
         }),
       });
 
@@ -119,9 +123,11 @@ function Cart() {
       setCouponError(false);
 
       setCouponMessage(
-        isArabic
-          ? "تم تطبيق كود الخصم بنجاح!"
-          : "Coupon applied successfully!"
+        result.coupon?.freeShipping
+          ? (isArabic ? "اتطبق الكوبون: الشحن مجاني في الطلب ده!" : "Coupon applied: free shipping!")
+          : isArabic
+            ? "تم تطبيق كود الخصم بنجاح!"
+            : "Coupon applied successfully!"
       );
     } catch (error) {
       removeCoupon();
