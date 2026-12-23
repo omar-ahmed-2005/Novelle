@@ -250,9 +250,29 @@ router.patch("/bulk", verifyAdmin, async (req, res) => {
     if (u.price !== undefined) { const v = Number(u.price); if (!Number.isFinite(v) || v < 0) return res.status(400).json({ success: false, message: "السعر مش مظبوط." }); updates.price = v; }
     if (u.stock !== undefined) { const v = Number(u.stock); if (!Number.isInteger(v) || v < 0) return res.status(400).json({ success: false, message: "المخزون لازم رقم صحيح." }); updates.stock = v; }
     if (u.active !== undefined) updates.active = u.active === true;
-    if (!codes.length || Object.keys(updates).length === 1) return res.status(400).json({ success: false, message: "اختار منتجات وحاجة تعدلها." });
+    let sizeStock = null;
+    if (u.sizeStock !== undefined) { const v = Number(u.sizeStock); if (!Number.isInteger(v) || v < 0) return res.status(400).json({ success: false, message: "مخزون المقاس لازم رقم صحيح." }); sizeStock = v; }
+    const namePrefixAr = typeof u.namePrefixAr === "string" ? u.namePrefixAr.trim().slice(0, 40) : "";
+    const namePrefixEn = typeof u.namePrefixEn === "string" ? u.namePrefixEn.trim().slice(0, 40) : "";
+    if (!codes.length || (Object.keys(updates).length === 1 && sizeStock === null && !namePrefixAr && !namePrefixEn)) return res.status(400).json({ success: false, message: "اختار منتجات وحاجة تعدلها." });
     const batch = db.batch();
-    codes.forEach((code) => batch.update(productsRef.doc(code), updates));
+    if (sizeStock === null && !namePrefixAr && !namePrefixEn) {
+      codes.forEach((code) => batch.update(productsRef.doc(code), updates));
+    } else {
+      const snaps = await Promise.all(codes.map((code) => productsRef.doc(code).get()));
+      snaps.forEach((snap, i) => {
+        if (!snap.exists) return;
+        const data = snap.data();
+        const next = { ...updates };
+        if (sizeStock !== null && Array.isArray(data.sizes) && data.sizes.length) {
+          next.sizes = data.sizes.map((s) => ({ ...s, stock: sizeStock }));
+          next.stock = sizeStock * data.sizes.length;
+        }
+        if (namePrefixAr && data.nameAr && !data.nameAr.startsWith(namePrefixAr)) next.nameAr = `${namePrefixAr} ${data.nameAr}`;
+        if (namePrefixEn && data.name && !data.name.toLowerCase().startsWith(namePrefixEn.toLowerCase())) next.name = `${namePrefixEn} ${data.name}`;
+        batch.update(productsRef.doc(codes[i]), next);
+      });
+    }
     await batch.commit();
     return res.status(200).json({ success: true, updated: codes.length });
   } catch (error) {
