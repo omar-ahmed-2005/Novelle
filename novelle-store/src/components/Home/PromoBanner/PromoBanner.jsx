@@ -19,12 +19,12 @@ function PromoBanner() {
           {isArabic ? (
             <>
               دلّع نفسك بخصومات تصل إلى
-              <span> 30%</span>
+              <span> 40%</span>
             </>
           ) : (
             <>
               A LITTLE LUXURY,
-              <span> UP TO 30% OFF</span>
+              <span> UP TO 40% OFF</span>
             </>
           )}
         </h2>
@@ -35,7 +35,7 @@ function PromoBanner() {
             : "Explore our exclusive collection and enjoy limited-time offers."}
         </p>
 
-        <Link to="/shop?discount=30" className="promo-banner-button">
+        <Link to="/shop?discount=40" className="promo-banner-button">
           {isArabic ? "تسوق العروض" : "SHOP OFFERS"}
 
           {isArabic ? (
@@ -48,7 +48,7 @@ function PromoBanner() {
       </div>
 
       <div className="promo-banner-decoration">
-        <span>30</span>
+        <span>40</span>
         <span>%</span>
       </div>
 
