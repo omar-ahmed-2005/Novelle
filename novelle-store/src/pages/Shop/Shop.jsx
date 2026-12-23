@@ -10,7 +10,6 @@ import {
 
 import { useLanguage } from "../../context/LanguageContext";
 import {
-  categoryTree,
   findCategoryNode,
   productMatchesCategoryPath,
   categoryLabel,
@@ -18,6 +17,7 @@ import {
 import "./Shop.css";
 
 import { API_BASE } from "../../config/api";
+import { useCategories } from "../../hooks/useCategories";
 import {
   sizePricesVary,
   isProductOutOfStock,
@@ -27,6 +27,7 @@ const API_URL = `${API_BASE}/api/products`;
 
 
 function Shop() {
+  const categoryTree = useCategories();
   const { language } = useLanguage();
   const isArabic = language === "AR";
 
@@ -55,7 +56,7 @@ function Shop() {
     : querySegments;
 
   const currentNode = categoryPath.length
-    ? findCategoryNode(categoryPath)
+    ? findCategoryNode(categoryPath, categoryTree)
     : null;
   const invalidPath = categoryPath.length > 0 && !currentNode;
 
@@ -266,7 +267,8 @@ function Shop() {
             <Link to="/shop">{isArabic ? "المتجر" : "Shop"}</Link>
             {categoryPath.map((segment, index) => {
               const node = findCategoryNode(
-                categoryPath.slice(0, index + 1)
+                categoryPath.slice(0, index + 1),
+                categoryTree
               );
               return (
                 <span key={segment}>

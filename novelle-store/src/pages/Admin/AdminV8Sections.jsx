@@ -643,3 +643,113 @@ export function AdminsSection({ getAdminToken }) {
     </div>
   );
 }
+
+const slugify = (text) =>
+  text.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 41);
+
+export function CategoriesSection({ getAdminToken }) {
+  const [tree, setTree] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/categories`);
+        const data = await res.json();
+        if (data.success) setTree(data.tree || []);
+      } catch { setMessage("معرفتش أجيب التصنيفات."); }
+      finally { setLoading(false); }
+    })();
+  }, []);
+
+  const updateAt = (path, fn) => {
+    setTree((prev) => {
+      const copy = JSON.parse(JSON.stringify(prev));
+      let nodes = copy;
+      for (let i = 0; i < path.length - 1; i += 1) nodes = nodes[path[i]].children;
+      fn(nodes, path[path.length - 1]);
+      return copy;
+    });
+  };
+
+  const addNode = (parentPath) => {
+    const ar = window.prompt("اسم التصنيف بالعربي:");
+    if (!ar?.trim()) return;
+    const en = window.prompt("الاسم بالإنجليزي (هيتعمل منه اللينك):", "");
+    const id = slugify(en || "") || `cat-${Date.now().toString(36)}`;
+    if (parentPath.length === 0) {
+      setTree((prev) => [...prev, { id, ar: ar.trim(), en: (en || ar).trim() }]);
+    } else {
+      setTree((prev) => {
+        const copy = JSON.parse(JSON.stringify(prev));
+        let parent = copy[parentPath[0]];
+        for (let i = 1; i < parentPath.length; i += 1) parent = parent.children[parentPath[i]];
+        parent.children = [...(parent.children || []), { id, ar: ar.trim(), en: (en || ar).trim() }];
+        return copy;
+      });
+    }
+  };
+
+  const renameNode = (path, node) => {
+    const ar = window.prompt("الاسم بالعربي:", node.ar);
+    if (!ar?.trim()) return;
+    const en = window.prompt("الاسم بالإنجليزي:", node.en || "");
+    updateAt(path, (nodes, idx) => { nodes[idx].ar = ar.trim(); nodes[idx].en = (en || ar).trim(); });
+  };
+
+  const deleteNode = (path, node) => {
+    if (!window.confirm(`تحذف «${node.ar}» وكل اللي تحته؟ المنتجات اللي فيه مش هتتحذف بس مش هتظهر في التصنيف ده.`)) return;
+    updateAt(path, (nodes, idx) => nodes.splice(idx, 1));
+  };
+
+  const save = async () => {
+    setBusy(true); setMessage("");
+    try {
+      const token = await getAdminToken();
+      const res = await fetch(`${API_BASE}/api/categories`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ tree }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Error");
+      setMessage("اتحفظت ✅ حدّث صفحة المتجر وهتلاقي التصنيفات الجديدة.");
+    } catch (err) { setMessage(err.message); }
+    finally { setBusy(false); }
+  };
+
+  const renderNodes = (nodes, path) => (
+    <div style={{ display: "grid", gap: 8, marginInlineStart: path.length ? 22 : 0 }}>
+      {nodes.map((node, idx) => (
+        <div key={`${node.id}-${idx}`}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", background: "#191919", border: "1px solid #383838", borderRadius: 10, padding: "8px 12px" }}>
+            <strong>{node.ar}</strong>
+            <span style={{ color: "#888", fontSize: 13 }}>{node.en} · /{node.id}</span>
+            <span style={{ flex: 1 }} />
+            <button style={ghostBtn} onClick={() => addNode([...path, idx])}>+ نوع فرعي</button>
+            <button style={ghostBtn} onClick={() => renameNode([...path, idx], node)}>عدّل الاسم</button>
+            <button style={dangerBtn} onClick={() => deleteNode([...path, idx], node)}>احذف</button>
+          </div>
+          {node.children?.length > 0 && renderNodes(node.children, [...path, idx])}
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <div dir="rtl" style={{ textAlign: "right" }}>
+      <div style={box}>
+        <h3 style={{ marginTop: 0 }}>تصنيفات المتجر</h3>
+        <p style={{ color: "#bbb" }}>ضيف سيكشن جديد أو نوع فرعي تحت أي تصنيف، وبعدين دوس حفظ. هيظهر في المتجر وفي فورم إضافة المنتج على طول من غير كود.</p>
+        {loading ? <p>بيحمّل…</p> : renderNodes(tree, [])}
+        <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
+          <button style={ghostBtn} onClick={() => addNode([])}>+ سيكشن رئيسي جديد</button>
+          <button style={btn} disabled={busy} onClick={save}>حفظ التصنيفات</button>
+        </div>
+        {message && <p style={{ marginBottom: 0 }}>{message}</p>}
+      </div>
+    </div>
+  );
+}

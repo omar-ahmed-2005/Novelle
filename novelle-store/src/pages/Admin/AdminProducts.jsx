@@ -24,13 +24,13 @@ import {
 
 import { auth } from "../../firebase/firebase";
 import {
-  categoryTree,
   findCategoryNode,
   getProductCategoryPath,
   categoryPathLabel,
 } from "../../data/categories";
 
 import { API_BASE } from "../../config/api";
+import { useCategories } from "../../hooks/useCategories";
 
 const API_URL = `${API_BASE}/api/products`;
 
@@ -57,6 +57,7 @@ const newSizeRow = () => ({
 });
 
 export default function AdminProducts() {
+  const categoryTree = useCategories();
   const navigate = useNavigate();
 
   const [products, setProducts] = useState([]);
@@ -230,7 +231,7 @@ export default function AdminProducts() {
   // مستويات التصنيف اللي تظهر في الفورم حسب الاختيار الحالي
   const categoryLevels = [categoryTree];
   for (let level = 0; level < form.categoryPath.length; level += 1) {
-    const node = findCategoryNode(form.categoryPath.slice(0, level + 1));
+    const node = findCategoryNode(form.categoryPath.slice(0, level + 1), categoryTree);
     if (node?.children?.length) categoryLevels.push(node.children);
   }
 
@@ -984,7 +985,7 @@ export default function AdminProducts() {
                       </div>
                     </td>
 
-                    <td>{categoryPathLabel(getProductCategoryPath(product), false) || "Uncategorized"}</td>
+                    <td>{categoryPathLabel(getProductCategoryPath(product), false, categoryTree) || "Uncategorized"}</td>
 
                     <td>
                       {Array.isArray(product.sizes) &&

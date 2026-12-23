@@ -6,6 +6,7 @@ const verifyAdmin = require("./middleware/adminAuth");
 const {
   validateCategoryPath,
   categoryPathFromLegacy,
+  loadCategoryTree,
 } = require("./categories");
 const { validateSizes, deriveFromSizes } = require("./sizes");
 
@@ -85,9 +86,10 @@ router.post("/", verifyAdmin, async (req, res) => {
 
     // مسار التصنيف: ["frames", "religious", "quran"] — ولو ما اتبعتش
     // بنرجع للشكل القديم category لوحدها.
+    const tree = await loadCategoryTree(db);
     const validCategoryPath =
-      validateCategoryPath(categoryPath) ||
-      categoryPathFromLegacy(category);
+      validateCategoryPath(categoryPath, tree) ||
+      categoryPathFromLegacy(category, tree);
 
     // المقاسات اختيارية، وكل مقاس بسعره ومخزونه.
     // لو فيه مقاسات، سعر/مخزون المنتج بيتحسبوا منها هنا في السيرفر.
@@ -270,8 +272,8 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
       updates.category !== undefined
     ) {
       const validCategoryPath =
-        validateCategoryPath(updates.categoryPath) ||
-        categoryPathFromLegacy(updates.category);
+        validateCategoryPath(updates.categoryPath, await loadCategoryTree(db)) ||
+        categoryPathFromLegacy(updates.category, await loadCategoryTree(db));
 
       if (!validCategoryPath) {
         return res.status(400).json({

@@ -12,6 +12,7 @@ const shippingRouter = require("./shippingRoutes");
 const accountRouter = require("./accountRoutes");
 const newsletterRouter = require("./newsletterRoutes");
 const collectionRouter = require("./collectionRoutes");
+const categoryRouter = require("./categoryRoutes");
 
 const app = express();
 
@@ -116,6 +117,7 @@ app.use("/api/account", accountRouter);
 app.use("/api/newsletter", newsletterRouter);
 
 app.use("/api/collections", collectionRouter);
+app.use("/api/categories", categoryRouter);
 
 // =========================
 // START SERVER

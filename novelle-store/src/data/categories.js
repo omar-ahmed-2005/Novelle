@@ -30,8 +30,8 @@ export const categoryTree = [
 
 // يرجع العقدة اللي عند المسار ده، أو null لو المسار مش موجود.
 // مثال: findCategoryNode(["frames", "religious"]) -> عقدة "ديني"
-export function findCategoryNode(path = []) {
-  let nodes = categoryTree;
+export function findCategoryNode(path = [], tree = categoryTree) {
+  let nodes = tree;
   let node = null;
 
   for (const segment of path) {
@@ -69,9 +69,9 @@ export function categoryLabel(node, isArabic) {
 }
 
 // اسم المسار كامل للعرض، مثال: "براويز / ديني / قرآن"
-export function categoryPathLabel(path = [], isArabic) {
+export function categoryPathLabel(path = [], isArabic, tree = categoryTree) {
   const labels = [];
-  let nodes = categoryTree;
+  let nodes = tree;
 
   for (const segment of path) {
     const node = nodes.find((item) => item.id === segment);
