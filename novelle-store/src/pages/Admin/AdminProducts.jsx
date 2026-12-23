@@ -1063,7 +1063,7 @@ export default function AdminProducts() {
           <button type="button" disabled={!selected.length || bulkBusy || bulkStock === ""} onClick={() => applyBulk({ stock: Number(bulkStock) }, "اتعدّل المخزون")} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer" }}>طبّق المخزون</button>
           <button type="button" disabled={!selected.length || bulkBusy} onClick={() => applyBulk({ active: false }, "اتخفى")} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer" }}>اخفي المتعلم عليهم</button>
           <button type="button" disabled={!selected.length || bulkBusy} onClick={() => applyBulk({ active: true }, "اتظهر")} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer" }}>اظهر المتعلم عليهم</button>
-          <button type="button" disabled={!selected.length || bulkBusy} onClick={() => { if (window.confirm(`تخلي مخزون كل مقاس 50 في ${selected.length} منتج (الإجمالي 150 لكل منتج) وتضيف كلمة برواز قبل الأسماء؟`)) applyBulk({ sizeStock: 50, namePrefixAr: "برواز", namePrefixEn: "Frame" }, "اتظبط مخزون المقاسات والأسماء"); }} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer", fontWeight: 700 }}>مخزون المقاسات 50 + برواز قبل الاسم</button>
+          <button type="button" disabled={!selected.length || bulkBusy} onClick={() => applyBulk({ sizeStock: 50, namePrefixAr: "برواز", namePrefixEn: "Frame" }, "اتظبط مخزون المقاسات والأسماء")} style={{ padding: "8px 16px", borderRadius: 8, cursor: "pointer", fontWeight: 700 }}>مخزون المقاسات 50 + برواز قبل الاسم</button>
         </div>
 
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "12px 0" }} dir="rtl">
