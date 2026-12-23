@@ -66,7 +66,7 @@ function Shop() {
     Boolean(currentNode?.children?.length) &&
     searchParams.get("view") !== "all";
 
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get("q") || "");
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [sortBy, setSortBy] = useState("featured");

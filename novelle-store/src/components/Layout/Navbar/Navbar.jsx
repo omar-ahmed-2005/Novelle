@@ -25,6 +25,7 @@ import { useAuth } from "../../../context/auth-context";
 
 import "./Navbar.css";
 import { useSite } from "../../../hooks/useSite";
+import { API_BASE } from "../../../config/api";
 
 function Navbar() {
   const site = useSite();
@@ -34,6 +35,27 @@ function Navbar() {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [searchResults, setSearchResults] = useState([]);
+
+  useEffect(() => {
+    if (!searchOpen || searchText.trim().length < 2) { setSearchResults([]); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/products`);
+        const data = await res.json();
+        const q = searchText.trim().toLowerCase();
+        const matches = (data.products || []).filter((p) =>
+          (p.name || "").toLowerCase().includes(q) ||
+          (p.nameAr || "").includes(searchText.trim()) ||
+          (p.productCode || "").toLowerCase().includes(q)).slice(0, 6);
+        if (!cancelled) setSearchResults(matches);
+      } catch { if (!cancelled) setSearchResults([]); }
+    })();
+    return () => { cancelled = true; };
+  }, [searchOpen, searchText]);
   const navigate = useNavigate();
   const { user, profile, logout } = useAuth();
 
@@ -98,9 +120,42 @@ function Navbar() {
         {/* ACTIONS */}
         <div className="navbar-actions">
 
-          <button className="navbar-icon" aria-label="Search">
-            <Search />
-          </button>
+          <div style={{ position: "relative" }}>
+            <button className="navbar-icon" aria-label="Search" onClick={() => setSearchOpen((v) => !v)}>
+              <Search />
+            </button>
+            {searchOpen && (
+              <div style={{ position: "absolute", top: "120%", insetInlineEnd: 0, width: 320, maxWidth: "86vw", background: "#1d1d1f", border: "1px solid #444", borderRadius: 14, overflow: "hidden", zIndex: 100, boxShadow: "0 16px 40px rgba(0,0,0,.4)" }}>
+                <input
+                  autoFocus
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && searchText.trim()) {
+                      setSearchOpen(false);
+                      navigate(`/shop?q=${encodeURIComponent(searchText.trim())}`);
+                    }
+                  }}
+                  placeholder={isArabic ? "ابحث عن منتج..." : "Search products..."}
+                  style={{ width: "100%", padding: "13px 14px", border: "none", borderBottom: "1px solid #333", background: "transparent", color: "#f7f5f2", fontFamily: "inherit", boxSizing: "border-box" }}
+                />
+                {searchResults.map((p) => (
+                  <button key={p.productCode} type="button"
+                    onClick={() => { setSearchOpen(false); setSearchText(""); navigate(`/products/${p.productCode}`); }}
+                    style={{ display: "flex", gap: 10, alignItems: "center", width: "100%", textAlign: "start", background: "transparent", border: "none", borderBottom: "1px solid #2c2c2c", color: "#f7f5f2", padding: "9px 12px", cursor: "pointer", fontFamily: "inherit" }}>
+                    {p.image && <img src={p.image} alt="" style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 8 }} />}
+                    <span>
+                      <strong style={{ display: "block" }}>{isArabic ? p.nameAr || p.name : p.name}</strong>
+                      <small style={{ color: "#aaa" }}>{p.productCode} — {Number(p.price || 0).toLocaleString("en-EG")} {isArabic ? "ج.م" : "EGP"}</small>
+                    </span>
+                  </button>
+                ))}
+                {searchText.trim().length >= 2 && searchResults.length === 0 && (
+                  <p style={{ color: "#aaa", padding: "10px 14px", margin: 0 }}>{isArabic ? "مفيش منتجات بالاسم ده." : "No products found."}</p>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* الحساب: تلات نقط على الشمال فيها البروفايل والطلبات والإعدادات */}
           <div className="navbar-account">
