@@ -10,7 +10,22 @@ const {
 } = require("./categories");
 const { validateSizes, deriveFromSizes } = require("./sizes");
 
+
 const productsRef = db.collection("products");
+
+// الصور متخزنة base64 جوه المنتج، ولو بعتّناها كلها في قايمة المنتجات
+// الرد بيبقى 12 ميجا وبيبطّأ الموقع. ففي القايمة العامة بنبدّل الصورة
+// بلينك صورة منفصل، والمتصفح بيحمّل كل صورة لوحدها وبيكاشها.
+function publicProduct(req, doc) {
+  const data = doc.data();
+  const product = { ...data, productCode: doc.id };
+  if (typeof data.image === "string" && data.image.startsWith("data:")) {
+    const version = data.updatedAt?._seconds || data.createdAt?._seconds || "";
+    product.image = `${req.protocol}://${req.get("host")}/api/products/${doc.id}/image${version ? `?v=${version}` : ""}`;
+  }
+  return product;
+}
+
 
 // GET ALL ACTIVE PRODUCTS - PUBLIC
 router.get("/", async (req, res) => {
@@ -19,10 +34,7 @@ router.get("/", async (req, res) => {
       .where("active", "==", true)
       .get();
 
-    const products = snapshot.docs.map((doc) => ({
-      ...doc.data(),
-      productCode: doc.id,
-    }));
+    const products = snapshot.docs.map((doc) => publicProduct(req, doc));
 
     return res.status(200).json({
       success: true,
@@ -195,6 +207,29 @@ router.post("/", verifyAdmin, async (req, res) => {
   }
 });
 
+
+// صورة منتج واحدة - PUBLIC (بتتكاش في المتصفح)
+router.get("/:productCode/image", async (req, res) => {
+  try {
+    const doc = await productsRef.doc(req.params.productCode).get();
+    const image = doc.exists ? doc.data().image : null;
+    if (!image || typeof image !== "string") return res.status(404).end();
+    if (!image.startsWith("data:")) return res.redirect(image);
+    const match = image.match(/^data:([^;]+);base64,(.*)$/s);
+    if (!match) return res.status(404).end();
+    const buffer = Buffer.from(match[2], "base64");
+    res.set({
+      "Content-Type": match[1],
+      "Content-Length": buffer.length,
+      "Cache-Control": "public, max-age=604800, immutable",
+    });
+    return res.send(buffer);
+  } catch (error) {
+    console.error("Get Product Image Error:", error);
+    return res.status(500).end();
+  }
+});
+
 // GET SINGLE PRODUCT - PUBLIC
 router.get("/:productCode", async (req, res) => {
   try {
@@ -209,10 +244,7 @@ router.get("/:productCode", async (req, res) => {
       });
     }
 
-    const product = {
-      ...productDoc.data(),
-      productCode: productDoc.id,
-    };
+    const product = publicProduct(req, productDoc);
 
     if (!product.active) {
       return res.status(404).json({
