@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { compressImageFile } from "../../utils/compressImage";
 import { useNavigate } from "react-router-dom";
 import {
   getIdToken,
@@ -378,10 +379,10 @@ export default function AdminProducts() {
     }
   };
 
-  // Upload a product photo from the device. The photo is resized and
-  // compressed in the browser, then stored with the product itself,
-  // so no external image hosting is needed.
-  const handleImageFile = (event) => {
+  // Upload a product photo from the device. It is compressed hard in
+  // the browser first (see utils/compressImage) because the photo is
+  // stored with the product and sent with every store request.
+  const handleImageFile = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
@@ -391,37 +392,13 @@ export default function AdminProducts() {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onerror = () => setError("معرفتش أقرأ الصورة، جرّب صورة تانية.");
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => setError("معرفتش أقرأ الصورة، جرّب صورة تانية.");
-      img.onload = () => {
-        const maxSide = 1000;
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-        let dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-        if (dataUrl.length > 750000) {
-          dataUrl = canvas.toDataURL("image/jpeg", 0.6);
-        }
-        if (dataUrl.length > 750000) {
-          setError("الصورة كبيرة أوي حتى بعد الضغط، جرّب صورة أصغر.");
-          return;
-        }
-
-        setError("");
-        setForm((previous) => ({ ...previous, image: dataUrl }));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+    try {
+      const dataUrl = await compressImageFile(file);
+      setError("");
+      setForm((previous) => ({ ...previous, image: dataUrl }));
+    } catch {
+      setError("معرفتش أجهّز الصورة، جرّب صورة تانية.");
+    }
   };
 
   const deleteProduct = async (product) => {

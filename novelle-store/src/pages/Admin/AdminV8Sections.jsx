@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { API_BASE } from "../../config/api";
 import { governorates, governorateLabel } from "../../data/governorates";
+import { compressImageFile } from "../../utils/compressImage";
 
 // سيكشنز الداشبورد الجديدة في v8: الحسابات المسجلة + المجموعات.
 // ملحوظة: الباسوردات مش بتظهر هنا أبدًا، Firebase ماسكها مشفرة.
@@ -361,24 +362,16 @@ export function CollectionsSection({ getAdminToken }) {
     setForm({ ...form, productCodes: next.join(", ") });
   };
 
-  const handleImage = (e) => {
+  const handleImage = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const max = 1000;
-        const scale = Math.min(1, max / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-        setForm((f) => ({ ...f, image: canvas.toDataURL("image/jpeg", 0.82) }));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+    try {
+      const dataUrl = await compressImageFile(file);
+      setForm((f) => ({ ...f, image: dataUrl }));
+    } catch {
+      setMessage("معرفتش أجهّز الصورة، جرّب صورة تانية.");
+    }
   };
 
   const submit = async (e) => {
@@ -551,6 +544,100 @@ export function CollectionsSection({ getAdminToken }) {
             </div>
           ))
         )}
+      </div>
+    </div>
+  );
+}
+
+export function AdminsSection({ getAdminToken }) {
+  const [admins, setAdmins] = useState([]);
+  const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const token = await getAdminToken();
+      if (!token) return;
+      const response = await fetch(`${API_BASE}/api/admin/admins`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Error");
+      setAdmins(data.admins || []);
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [getAdminToken]);
+
+  useEffect(() => { (async () => { await load(); })(); }, [load]);
+
+  const addAdmin = async () => {
+    if (!email.trim()) return;
+    setBusy(true); setMessage("");
+    try {
+      const token = await getAdminToken();
+      const response = await fetch(`${API_BASE}/api/admin/admins`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Error");
+      setMessage(data.message); setEmail(""); await load();
+    } catch (err) { setMessage(err.message); }
+    finally { setBusy(false); }
+  };
+
+  const removeAdmin = async (admin) => {
+    if (!window.confirm(`تشيل ${admin.email} من الأدمن؟`)) return;
+    setBusy(true); setMessage("");
+    try {
+      const token = await getAdminToken();
+      const response = await fetch(`${API_BASE}/api/admin/admins/${admin.uid}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.message || "Error");
+      setMessage(data.message); await load();
+    } catch (err) { setMessage(err.message); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div dir="rtl" style={{ textAlign: "right" }}>
+      <div style={box}>
+        <h3 style={{ marginTop: 0 }}>الأدمنز الحاليين</h3>
+        {loading ? <p>بيحمّل…</p> : admins.length === 0 ? <p>مفيش أدمنز ظاهرين.</p> : (
+          <div style={{ display: "grid", gap: 10 }}>
+            {admins.map((admin) => (
+              <div key={admin.uid} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", background: "#191919", border: "1px solid #383838", borderRadius: 10, padding: "10px 14px" }}>
+                <div>
+                  <strong>{admin.email}</strong>
+                  {admin.isYou && <span style={{ marginInlineStart: 8, color: "#4caf80" }}>(انت)</span>}
+                  <div style={{ color: "#aaa", fontSize: 13 }}>آخر دخول: {fmtDate(admin.lastSignInAt)}</div>
+                </div>
+                {!admin.isYou && (
+                  <button style={dangerBtn} disabled={busy} onClick={() => removeAdmin(admin)}>شيل من الأدمن</button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div style={box}>
+        <h3 style={{ marginTop: 0 }}>ضيف أدمن جديد</h3>
+        <p style={{ color: "#bbb" }}>لازم يكون عامل حساب في الموقع الأول بنفس الإيميل. بعد ما تضيفه، يخليه يعمل تسجيل خروج ودخول تاني.</p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <input style={{ ...input, flex: 1, minWidth: 220 }} type="email" dir="ltr" placeholder="email@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <button style={btn} disabled={busy || !email.trim()} onClick={addAdmin}>ضيف أدمن</button>
+        </div>
+        {message && <p style={{ marginBottom: 0 }}>{message}</p>}
       </div>
     </div>
   );

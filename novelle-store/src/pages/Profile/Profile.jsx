@@ -7,6 +7,7 @@ import {
 } from "firebase/auth";
 import { useAuth } from "../../context/auth-context";
 import { syncProfile } from "../../utils/accountSync";
+import { compressImageFile } from "../../utils/compressImage";
 import { API_BASE } from "../../config/api";
 import { governorates, governorateLabel } from "../../data/governorates";
 import { useLanguage } from "../../context/LanguageContext";
@@ -22,25 +23,7 @@ const statusLabels = {
 };
 
 function compressPhoto(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reject;
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = reject;
-      img.onload = () => {
-        const max = 400;
-        const scale = Math.min(1, max / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
+  return compressImageFile(file, { maxSide: 320, maxLength: 80000 });
 }
 
 export default function Profile() {

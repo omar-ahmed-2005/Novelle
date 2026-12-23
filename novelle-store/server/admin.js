@@ -366,6 +366,88 @@ router.delete("/accounts/:uid", verifyAdmin, async (req, res) => {
   }
 });
 
+// =========================
+// إدارة الأدمنز من الداشبورد (v9)
+// أدمن حالي بس يقدر يضيف/يشيل أدمن، ومحدش يقدر يشيل نفسه.
+// =========================
+
+router.get("/admins", verifyAdmin, async (req, res) => {
+  try {
+    const admins = [];
+    let pageToken;
+    do {
+      const result = await auth.listUsers(1000, pageToken);
+      for (const user of result.users) {
+        if (user.customClaims?.admin === true) {
+          admins.push({
+            uid: user.uid,
+            email: user.email || "",
+            name: user.displayName || "",
+            disabled: user.disabled === true,
+            createdAt: user.metadata?.creationTime || null,
+            lastSignInAt: user.metadata?.lastSignInTime || null,
+            isYou: user.uid === req.admin.uid,
+          });
+        }
+      }
+      pageToken = result.pageToken;
+    } while (pageToken);
+    return res.json({ success: true, admins });
+  } catch (error) {
+    console.error("List admins error:", error);
+    return res.status(500).json({ success: false, message: "حصلت مشكلة، جرّب تاني." });
+  }
+});
+
+router.post("/admins", verifyAdmin, async (req, res) => {
+  try {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ success: false, message: "اكتب إيميل صحيح." });
+    }
+    let user;
+    try {
+      user = await auth.getUserByEmail(email);
+    } catch (e) {
+      if (e.code === "auth/user-not-found") {
+        return res.status(404).json({
+          success: false,
+          message: "الإيميل ده مش مسجل في الموقع لسه. خليه يعمل حساب الأول وبعدين ضيفه أدمن.",
+        });
+      }
+      throw e;
+    }
+    if (user.customClaims?.admin === true) {
+      return res.json({ success: true, message: "الحساب ده أدمن أصلًا." });
+    }
+    await auth.setCustomUserClaims(user.uid, { ...(user.customClaims || {}), admin: true });
+    return res.json({
+      success: true,
+      message: "بقى أدمن. خليه يعمل تسجيل خروج ودخول تاني عشان الصلاحية تظهر.",
+    });
+  } catch (error) {
+    console.error("Add admin error:", error);
+    return res.status(500).json({ success: false, message: "حصلت مشكلة، جرّب تاني." });
+  }
+});
+
+router.delete("/admins/:uid", verifyAdmin, async (req, res) => {
+  try {
+    if (req.params.uid === req.admin.uid) {
+      return res.status(400).json({ success: false, message: "ما تقدرش تشيل نفسك من الأدمن." });
+    }
+    const user = await auth.getUser(req.params.uid);
+    const claims = { ...(user.customClaims || {}) };
+    delete claims.admin;
+    await auth.setCustomUserClaims(user.uid, claims);
+    await auth.revokeRefreshTokens(user.uid);
+    return res.json({ success: true, message: "اتشال من الأدمن." });
+  } catch (error) {
+    console.error("Remove admin error:", error);
+    return res.status(500).json({ success: false, message: "حصلت مشكلة، جرّب تاني." });
+  }
+});
+
 // إرسال إيميل عرض لكل الحسابات + مشتركين النشرة.
 // محتاج متغيرات SMTP على Render: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
 router.post("/send-offer", verifyAdmin, async (req, res) => {
