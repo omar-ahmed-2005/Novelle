@@ -371,6 +371,8 @@ router.delete("/accounts/:uid", verifyAdmin, async (req, res) => {
 // أدمن حالي بس يقدر يضيف/يشيل أدمن، ومحدش يقدر يشيل نفسه.
 // =========================
 
+const SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || "omarabonaqa1@gmail.com").toLowerCase();
+
 router.get("/admins", verifyAdmin, async (req, res) => {
   try {
     const admins = [];
@@ -387,6 +389,7 @@ router.get("/admins", verifyAdmin, async (req, res) => {
             createdAt: user.metadata?.creationTime || null,
             lastSignInAt: user.metadata?.lastSignInTime || null,
             isYou: user.uid === req.admin.uid,
+            isSuperAdmin: (user.email || "").toLowerCase() === SUPER_ADMIN_EMAIL,
           });
         }
       }
@@ -437,6 +440,9 @@ router.delete("/admins/:uid", verifyAdmin, async (req, res) => {
       return res.status(400).json({ success: false, message: "ما تقدرش تشيل نفسك من الأدمن." });
     }
     const user = await auth.getUser(req.params.uid);
+    if ((user.email || "").toLowerCase() === SUPER_ADMIN_EMAIL) {
+      return res.status(403).json({ success: false, message: "الأدمن الأساسي ما حدش يقدر يشيله." });
+    }
     const claims = { ...(user.customClaims || {}) };
     delete claims.admin;
     await auth.setCustomUserClaims(user.uid, claims);

@@ -620,9 +620,10 @@ export function AdminsSection({ getAdminToken }) {
                 <div>
                   <strong>{admin.email}</strong>
                   {admin.isYou && <span style={{ marginInlineStart: 8, color: "#4caf80" }}>(انت)</span>}
+                  {admin.isSuperAdmin && <span style={{ marginInlineStart: 8, color: "#e8b64c" }}>الأدمن الأساسي</span>}
                   <div style={{ color: "#aaa", fontSize: 13 }}>آخر دخول: {fmtDate(admin.lastSignInAt)}</div>
                 </div>
-                {!admin.isYou && (
+                {!admin.isYou && !admin.isSuperAdmin && (
                   <button style={dangerBtn} disabled={busy} onClick={() => removeAdmin(admin)}>شيل من الأدمن</button>
                 )}
               </div>
