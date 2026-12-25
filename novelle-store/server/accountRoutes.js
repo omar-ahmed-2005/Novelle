@@ -48,7 +48,7 @@ router.post("/sync", verifyCustomer, async (req, res) => {
         name: clean(req.body?.name, 80) || clean(req.customer.name, 80),
         email: email || clean(req.body?.email, 120),
         ...incoming,
-        photo: "",
+        photo: clean(req.body?.photo, 500),
         banned: false,
         createdAt: now,
         lastLoginAt: now,
@@ -70,6 +70,8 @@ router.post("/sync", verifyCustomer, async (req, res) => {
     for (const [key, value] of Object.entries(incoming)) {
       if (value) updates[key] = value;
     }
+    const incomingPhoto = clean(req.body?.photo, 500);
+    if (incomingPhoto && !existing.photo) updates.photo = incomingPhoto;
     await ref.update(updates);
     return res.json({
       success: true,

@@ -22,6 +22,7 @@ import NotFound from "./pages/NotFound/NotFound";
 import { Login, Register } from "./pages/Auth/Auth";
 import Profile from "./pages/Profile/Profile";
 import Collections from "./pages/Collections/Collections";
+import CustomFrame from "./pages/CustomFrame/CustomFrame";
 import {
   Contact,
   Shipping,
@@ -74,6 +75,7 @@ function App() {
             />
 
             <Route path="/collections" element={<Collections />} />
+            <Route path="/custom-frame" element={<CustomFrame />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/profile" element={<Profile />} />

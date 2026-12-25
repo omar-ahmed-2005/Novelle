@@ -16,13 +16,34 @@ const productsRef = db.collection("products");
 // الصور متخزنة base64 جوه المنتج، ولو بعتّناها كلها في قايمة المنتجات
 // الرد بيبقى 12 ميجا وبيبطّأ الموقع. ففي القايمة العامة بنبدّل الصورة
 // بلينك صورة منفصل، والمتصفح بيحمّل كل صورة لوحدها وبيكاشها.
+// صور المنتج: images[] هي الأساس، وimage = أول صورة (توافق مع القديم).
+const MAX_PRODUCT_IMAGES = 8;
+const MAX_IMAGE_LENGTH = 900000;
+function sanitizeImages(images, image) {
+  const list = Array.isArray(images) ? images : image ? [image] : [];
+  const clean = [];
+  for (const item of list) {
+    if (typeof item !== "string") continue;
+    const value = item.trim();
+    if (!value || value.length > MAX_IMAGE_LENGTH) continue;
+    if (!value.startsWith("data:image/") && !/^https?:\/\//.test(value)) continue;
+    if (!clean.includes(value)) clean.push(value);
+    if (clean.length >= MAX_PRODUCT_IMAGES) break;
+  }
+  return clean;
+}
+
 function publicProduct(req, doc) {
   const data = doc.data();
   const product = { ...data, productCode: doc.id };
-  if (typeof data.image === "string" && data.image.startsWith("data:")) {
-    const version = data.updatedAt?._seconds || data.createdAt?._seconds || "";
-    product.image = `${req.protocol}://${req.get("host")}/api/products/${doc.id}/image${version ? `?v=${version}` : ""}`;
-  }
+  const version = data.updatedAt?._seconds || data.createdAt?._seconds || "";
+  const stored = sanitizeImages(data.images, data.image);
+  product.images = stored.map((img, index) =>
+    img.startsWith("data:")
+      ? `${req.protocol}://${req.get("host")}/api/products/${doc.id}/image/${index}${version ? `?v=${version}` : ""}`
+      : img
+  );
+  product.image = product.images[0] || "";
   return product;
 }
 
@@ -100,6 +121,7 @@ router.post("/", verifyAdmin, async (req, res) => {
       discount,
       stock,
       image,
+      images,
       description,
       descriptionAr,
       active,
@@ -194,7 +216,8 @@ router.post("/", verifyAdmin, async (req, res) => {
         price: numericPrice,
         discount: numericDiscount,
         stock: numericStock,
-        image: image || "",
+        images: sanitizeImages(images, image),
+        image: sanitizeImages(images, image)[0] || "",
         description: description || "",
         descriptionAr: descriptionAr || "",
         active: active !== undefined ? active === true : true,
@@ -301,21 +324,25 @@ router.patch("/bulk-discount", verifyAdmin, async (req, res) => {
 });
 
 // صورة منتج واحدة - PUBLIC (بتتكاش في المتصفح)
-router.get("/:productCode/image", async (req, res) => {
+router.get(["/:productCode/image", "/:productCode/image/:index"], async (req, res) => {
   try {
-    const cached = imageCache.get(req.params.productCode);
+    const imageIndex = Math.max(0, parseInt(req.params.index, 10) || 0);
+    const cacheKey = `${req.params.productCode}:${imageIndex}`;
+    const cached = imageCache.get(cacheKey);
     if (cached) {
       res.set({ "Content-Type": cached.type, "Content-Length": cached.buffer.length, "Cache-Control": "public, max-age=604800, immutable" });
       return res.send(cached.buffer);
     }
     const doc = await productsRef.doc(req.params.productCode).get();
-    const image = doc.exists ? doc.data().image : null;
+    const image = doc.exists
+      ? sanitizeImages(doc.data().images, doc.data().image)[imageIndex]
+      : null;
     if (!image || typeof image !== "string") return res.status(404).end();
     if (!image.startsWith("data:")) return res.redirect(image);
     const match = image.match(/^data:([^;]+);base64,(.*)$/s);
     if (!match) return res.status(404).end();
     const buffer = Buffer.from(match[2], "base64");
-    if (imageCache.size < 300) imageCache.set(req.params.productCode, { type: match[1], buffer });
+    if (imageCache.size < 300) imageCache.set(cacheKey, { type: match[1], buffer });
     res.set({
       "Content-Type": match[1],
       "Content-Length": buffer.length,
@@ -380,6 +407,7 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
       "discount",
       "stock",
       "image",
+      "images",
       "description",
       "descriptionAr",
       "active",
@@ -506,6 +534,15 @@ router.patch("/:productCode", verifyAdmin, async (req, res) => {
       updates.price = derived.price;
       updates.stock = derived.stock;
       if (updates.sizes === undefined) updates.sizes = effectiveSizes;
+    }
+
+    if (updates.images !== undefined || updates.image !== undefined) {
+      const cleanImages = sanitizeImages(
+        updates.images,
+        updates.image !== undefined ? updates.image : productDoc.data().image
+      );
+      updates.images = cleanImages;
+      updates.image = cleanImages[0] || "";
     }
 
     updates.updatedAt = new Date().toISOString();

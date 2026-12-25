@@ -1174,7 +1174,7 @@ export default function AdminDashboard() {
               <ul className="admin-items">
                 {(selectedOrder.items || []).map((item, index) => (
                   <li key={index}>
-                    {item.name || item.nameAr || `Product ${item.id}`}
+                    {item.nameAr || item.name || `Product ${item.id}`}
                     {item.sizeLabel ? ` — مقاس ${item.sizeLabel}` : ""}
                     {" — "}
                     Qty: {item.quantity}
@@ -1182,6 +1182,20 @@ export default function AdminDashboard() {
                     {formatPrice(
                       Number(item.price || 0) *
                       Number(item.quantity || 1)
+                    )}
+                    {item.type === "custom-frame" && item.customImage && (
+                      <span style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8 }}>
+                        <img src={item.customImage} alt="صورة العميل"
+                          style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 8, border: "2px solid #111" }} />
+                        <a href={item.customImage} download={`custom-frame-${selectedOrder.id || index}.jpg`}
+                          style={{ color: "#c9a24b", fontWeight: 700 }}>
+                          نزّل صورة العميل للطباعة
+                        </a>
+                        <a href={item.customImage} target="_blank" rel="noreferrer"
+                          style={{ color: "#c9a24b", fontWeight: 700 }}>
+                          افتحها كاملة
+                        </a>
+                      </span>
                     )}
                   </li>
                 ))}

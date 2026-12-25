@@ -16,6 +16,7 @@ const categoryRouter = require("./categoryRoutes");
 const bannerRouter = require("./bannerRoutes");
 const reviewRouter = require("./reviewRoutes");
 const siteRouter = require("./siteRoutes");
+const authRouter = require("./authRoutes");
 
 const app = express();
 
@@ -60,7 +61,7 @@ app.use(
 // MIDDLEWARE
 // =========================
 
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "5mb" }));
 
 // =========================
 // HOME ROUTE
@@ -124,6 +125,7 @@ app.use("/api/categories", categoryRouter);
 app.use("/api/banner", bannerRouter);
 app.use("/api/reviews", reviewRouter);
 app.use("/api/site", siteRouter);
+app.use("/api/auth", authRouter);
 
 // =========================
 // START SERVER

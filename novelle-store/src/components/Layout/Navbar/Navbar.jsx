@@ -107,6 +107,10 @@ function Navbar() {
             {t("collections")}
           </Link>
 
+          <Link to="/custom-frame" onClick={() => setMenuOpen(false)}>
+            برواز بصورتك
+          </Link>
+
           <Link to="/about" onClick={() => setMenuOpen(false)}>
             {t("about")}
           </Link>

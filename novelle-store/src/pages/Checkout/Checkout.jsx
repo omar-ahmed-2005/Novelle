@@ -239,6 +239,7 @@ function Checkout() {
         `${index + 1}. ${item.nameAr || item.name || item.productCode}\n` +
         `الكود: ${item.productCode}\n` +
         (item.sizeLabel ? `المقاس: ${item.sizeLabel}\n` : "") +
+        (item.type === "custom-frame" ? "ده برواز بصورة العميل، الصورة مرفقة في الطلب على الموقع.\n" : "") +
         `الكمية: ${item.quantity}\n` +
         `السعر: ${formatPrice(item.price)}\n` +
         `الإجمالي: ${formatPrice(item.total)}`
@@ -336,6 +337,9 @@ NOVELLE
 
     // VALIDATE PRODUCT CODES
     const invalidProduct = cartItems.some((item) => {
+      if (item.type === "custom-frame") {
+        return !item.customImage || !item.sizeLabel;
+      }
       if (item.type === "collection" || item.collectionId) {
         return typeof item.collectionId !== "string" || !item.collectionId;
       }
@@ -375,7 +379,14 @@ NOVELLE
         },
 
         items: cartItems.map((item) =>
-          item.type === "collection" || item.collectionId
+          item.type === "custom-frame"
+            ? {
+                type: "custom-frame",
+                sizeLabel: item.sizeLabel,
+                customImage: item.customImage,
+                quantity: Number(item.quantity),
+              }
+            : item.type === "collection" || item.collectionId
             ? {
                 type: "collection",
                 collectionId: item.collectionId,

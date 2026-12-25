@@ -225,6 +225,14 @@ export default function Profile() {
         <button onClick={handleLogout}>{isArabic ? "تسجيل خروج" : "Log out"}</button>
       </nav>
 
+      {!user.emailVerified && (
+        <div className="profile-error">
+          {isArabic ? "إيميلك لسه مش متأكد. " : "Your email is not verified yet. "}
+          <Link to="/login" style={{ fontWeight: 700 }}>
+            {isArabic ? "أكّده بالكود من هنا" : "Verify it with the code"}
+          </Link>
+        </div>
+      )}
       {message && <div className="profile-notice">{message}</div>}
       {error && <div className="profile-error">{error}</div>}
 

@@ -45,6 +45,7 @@ const initialForm = {
   stock: "0",
   discount: "0",
   image: "",
+  images: [],
   isBestSeller: false,
   isNew: false,
   sizes: [],
@@ -122,6 +123,7 @@ export default function AdminProducts() {
           stock: product.stock || 0,
           discount: product.discount || 0,
           image: product.image || "",
+          images: Array.isArray(product.images) && product.images.length ? product.images : product.image ? [product.image] : [],
           isBestSeller: product.isBestSeller === true,
           isNew: product.isNew === true,
           sizes: product.sizes || [],
@@ -372,6 +374,9 @@ export default function AdminProducts() {
       discount: String(product.discount ?? 0),
       sortOrder: String(product.sortOrder ?? 0),
       image: product.image || "",
+      images: Array.isArray(product.images) && product.images.length
+        ? product.images
+        : product.image ? [product.image] : [],
       isBestSeller: product.isBestSeller === true,
       isNew: product.isNew === true,
       sizes: Array.isArray(product.sizes)
@@ -448,7 +453,8 @@ export default function AdminProducts() {
             ? cleanSizes.reduce((total, size) => total + size.stock, 0)
             : Number(form.stock),
         discount: Number(form.discount),
-        image: form.image.trim(),
+        image: (form.images[0] || form.image || "").trim(),
+        images: form.images.slice(0, 8),
         isBestSeller: form.isBestSeller === true,
         isNew: form.isNew === true,
         sizes: cleanSizes,
@@ -499,23 +505,51 @@ export default function AdminProducts() {
   // Upload a product photo from the device. It is compressed hard in
   // the browser first (see utils/compressImage) because the photo is
   // stored with the product and sent with every store request.
+  const [imageUrl, setImageUrl] = useState("");
   const handleImageFile = async (event) => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files || []);
     event.target.value = "";
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setError("الملف ده مش صورة. اختار صورة JPG أو PNG.");
-      return;
-    }
-
+    if (!files.length) return;
+    const room = 8 - form.images.length;
+    if (room <= 0) { setError("أقصى عدد صور للمنتج 8 صور."); return; }
     try {
-      const dataUrl = await compressImageFile(file);
-      setError("");
-      setForm((previous) => ({ ...previous, image: dataUrl }));
+      const added = [];
+      for (const file of files.slice(0, room)) {
+        if (!file.type.startsWith("image/")) {
+          setError("في ملف مش صورة، اختار صور JPG أو PNG بس.");
+          continue;
+        }
+        added.push(await compressImageFile(file));
+      }
+      if (added.length) {
+        setError("");
+        setForm((previous) => {
+          const images = [...previous.images, ...added].slice(0, 8);
+          return { ...previous, images, image: images[0] || "" };
+        });
+      }
     } catch {
-      setError("معرفتش أجهّز الصورة، جرّب صورة تانية.");
+      setError("معرفتش أجهّز الصور، جرّب صور تانية.");
     }
+  };
+
+  const removeImageAt = (index) =>
+    setForm((previous) => {
+      const images = previous.images.filter((_, i) => i !== index);
+      return { ...previous, images, image: images[0] || "" };
+    });
+
+  const addImageUrl = () => {
+    const url = imageUrl.trim();
+    if (!url) return;
+    if (!/^https?:\/\//.test(url)) { setError("لينك الصورة لازم يبدأ بـ http."); return; }
+    if (form.images.length >= 8) { setError("أقصى عدد صور للمنتج 8 صور."); return; }
+    setForm((previous) => {
+      const images = [...previous.images, url].slice(0, 8);
+      return { ...previous, images, image: images[0] || "" };
+    });
+    setImageUrl("");
+    setError("");
   };
 
   const deleteProduct = async (product) => {
@@ -1483,58 +1517,41 @@ export default function AdminProducts() {
                 </div>
 
                 <div className="product-form-group full">
-                  <label>صورة المنتج</label>
-                  {form.image ? (
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 14,
-                      }}
-                    >
-                      <img
-                        src={form.image}
-                        alt="صورة المنتج"
-                        style={{
-                          width: 90,
-                          height: 90,
-                          objectFit: "cover",
-                          borderRadius: 10,
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="products-btn"
-                        onClick={() =>
-                          setForm((previous) => ({
-                            ...previous,
-                            image: "",
-                          }))
-                        }
-                      >
-                        شيل الصورة
-                      </button>
+                  <label>صور المنتج (لحد 8 صور — أول صورة هي الرئيسية)</label>
+                  {form.images.length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                      {form.images.map((img, index) => (
+                        <div key={index} style={{ position: "relative", width: 90 }}>
+                          <img src={img} alt={`صورة ${index + 1}`}
+                            style={{ width: 90, height: 90, objectFit: "cover", borderRadius: 10,
+                              border: index === 0 ? "2px solid #c9a24b" : "1px solid #444" }} />
+                          {index === 0 && (
+                            <span style={{ position: "absolute", bottom: 4, insetInlineStart: 4, background: "#c9a24b", color: "#111", fontSize: 11, fontWeight: 700, borderRadius: 6, padding: "1px 6px" }}>
+                              الرئيسية
+                            </span>
+                          )}
+                          <button type="button" aria-label="شيل الصورة"
+                            onClick={() => removeImageAt(index)}
+                            style={{ position: "absolute", top: -8, insetInlineEnd: -8, width: 24, height: 24, borderRadius: "50%", border: "none", background: "#e45b5b", color: "#fff", cursor: "pointer", display: "grid", placeItems: "center" }}>
+                            <X size={14} />
+                          </button>
+                        </div>
+                      ))}
                     </div>
-                  ) : (
-                    <>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleImageFile}
-                      />
-                      <small style={{ color: "#aaa" }}>
-                        ارفع صورة من جهازك على طول، هتتضغط لوحدها.
-                        أو الصق لينك صورة جاهز تحت.
-                      </small>
-                      <input
-                        type="text"
-                        name="image"
-                        value={form.image}
-                        onChange={handleChange}
-                        placeholder="https://example.com/image.jpg"
-                      />
-                    </>
                   )}
+                  <input type="file" accept="image/*" multiple onChange={handleImageFile} />
+                  <small style={{ color: "#aaa" }}>
+                    اختار كذا صورة مع بعض من جهازك، هيتضغطوا لوحدهم.
+                    أو الصق لينك صورة واضغط «ضيف اللينك».
+                  </small>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input type="text" value={imageUrl}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                      placeholder="https://example.com/image.jpg" style={{ flex: 1 }} />
+                    <button type="button" className="products-btn" onClick={addImageUrl}>
+                      ضيف اللينك
+                    </button>
+                  </div>
                 </div>
 
                 <div className="product-form-group full">

@@ -9,6 +9,7 @@ const {
 } = require("./sizes");
 const { optionalCustomer } = require("./middleware/customerAuth");
 const { defaultZoneFor } = require("./governorates");
+const { priceCustomFrame, isValidCustomImage } = require("./customFrame");
 
 const router = express.Router();
 
@@ -170,8 +171,20 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
     // سطور المجموعات (bundles) لوحدها، وباقي السطور منتجات عادية
     const collectionLines = [];
     const productLines = [];
+    const customLines = [];
     for (const item of items) {
-      if (item?.type === "collection" || item?.collectionId) {
+      if (item?.type === "custom-frame") {
+        // برواز بصورة العميل: السعر بيتحسب في السيرفر من المقاس،
+        // والصورة لازم تكون data URL سليمة وفي حدود الحجم.
+        const priced = priceCustomFrame(item.sizeLabel, item.quantity);
+        if (!priced || !isValidCustomImage(item.customImage)) {
+          return res.status(400).json({
+            success: false,
+            message: "بيانات البرواز المخصص مش سليمة: اختار مقاس وارفع صورة واضحة.",
+          });
+        }
+        customLines.push({ sizeLabel: item.sizeLabel, customImage: item.customImage, ...priced });
+      } else if (item?.type === "collection" || item?.collectionId) {
         const quantity = Number(item?.quantity);
         if (
           typeof item.collectionId !== "string" ||
@@ -546,6 +559,27 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
         });
       }
 
+      // --- البرواز المخصص: من غير مخزون، والصورة بتتخزن مع الطلب ---
+      for (const line of customLines) {
+        subtotal += line.total;
+        verifiedItems.push({
+          type: "custom-frame",
+          id: "CUSTOM-FRAME",
+          productCode: "CUSTOM-FRAME",
+          name: "Custom Frame (Customer Photo)",
+          nameAr: "برواز بصورة العميل",
+          categoryPath: ["frames"],
+          sizeId: null,
+          sizeLabel: line.sizeLabel,
+          customImage: line.customImage,
+          originalPrice: line.originalPrice,
+          discount: line.discount,
+          price: line.price,
+          quantity: line.quantity,
+          total: line.total,
+        });
+      }
+
       subtotal = Number(subtotal.toFixed(2));
 
       // --- الكوبون ---
@@ -748,7 +782,7 @@ router.post("/", createOrderLimiter, optionalCustomer, async (req, res) => {
       depositStatus: "awaiting_confirmation",
       coupon: couponDetails,
       shipping: { governorate, cost: effectiveShippingCost, deliveryDays },
-      items: verifiedItems,
+      items: verifiedItems.map(({ customImage, ...rest }) => rest),
     });
   } catch (error) {
     // طلب مكرر وصل في نفس اللحظة: رجّع الطلب الأصلي

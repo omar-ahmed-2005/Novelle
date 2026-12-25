@@ -111,6 +111,8 @@ router.patch("/orders/:id/status", verifyAdmin, async (req, res) => {
       const linesByProduct = new Map();
       if (shouldRestoreStock || shouldReserveStock) {
         for (const item of items) {
+          // برواز مخصص: مفيش مخزون أصلًا، فمفيش حاجة ترجع
+          if (item.type === "custom-frame") continue;
           // سطر مجموعة: المخزون بيرجع لكل منتج جواها
           if (item.type === "collection" && Array.isArray(item.includedProductCodes)) {
             for (const code of item.includedProductCodes) {

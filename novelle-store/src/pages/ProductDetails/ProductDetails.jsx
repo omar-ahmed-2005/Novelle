@@ -35,6 +35,8 @@ function ProductDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [fav, setFav] = useState(false);
+  const [selectedImage, setSelectedImage] = useState(0);
+  useEffect(() => { setSelectedImage(0); }, [id]);
   useEffect(() => { if (product?.productCode) setFav(isFavorite(product.productCode)); }, [product?.productCode]);
 
   // SCROLL TO TOP
@@ -228,16 +230,31 @@ function ProductDetails() {
 
         <div className="product-details-image">
 
-          {product.image ? (
-            <img
-              src={product.image}
-              alt={name}
-            />
-          ) : (
-            <div className="product-image-placeholder">
-              {name}
-            </div>
-          )}
+          {(() => {
+            const gallery = Array.isArray(product.images) && product.images.length
+              ? product.images
+              : product.image ? [product.image] : [];
+            const current = gallery[Math.min(selectedImage, gallery.length - 1)];
+            return current ? (
+              <>
+                <img src={current} alt={name} />
+                {gallery.length > 1 && (
+                  <div className="product-thumbnails">
+                    {gallery.map((img, index) => (
+                      <button key={index} type="button"
+                        className={index === selectedImage ? "thumb active" : "thumb"}
+                        onClick={() => setSelectedImage(index)}
+                        aria-label={`صورة ${index + 1}`}>
+                        <img src={img} alt="" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="product-image-placeholder">{name}</div>
+            );
+          })()}
 
           {discount > 0 && (
             <span className="details-discount">

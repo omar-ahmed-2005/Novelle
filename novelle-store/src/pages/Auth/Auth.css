@@ -74,3 +74,17 @@
 }
 .auth-switch { text-align: center; font-size: 14px; }
 .auth-switch a { color: var(--primary-light); font-weight: 700; }
+.auth-google {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 13px; border-radius: 10px; border: 1px solid var(--border);
+  background: #fff; color: #1f1f1f; font-size: 15px; font-weight: 700;
+  cursor: pointer; font-family: inherit;
+}
+.auth-google:disabled { opacity: 0.6; cursor: wait; }
+.auth-google-g {
+  width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(#ea4335 0 25%, #fbbc05 0 50%, #34a853 0 75%, #4285f4 0);
+  color: #fff; font-weight: 800; font-size: 14px;
+}
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--secondary-text); font-size: 13px; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
