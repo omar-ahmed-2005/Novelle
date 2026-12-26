@@ -52,6 +52,11 @@ function authErrorMessage(error, isArabic) {
     "auth/operation-not-allowed": isArabic
       ? "الدخول بجوجل لسه مش متفعل من إدارة المتجر."
       : "Google sign-in is not enabled yet.",
+    // دومين الموقع مش مضاف في Firebase Authorized domains:
+    // العميل يشوف رسالة ودودة، والإدارة تعرف تصلحها من Firebase Console.
+    "auth/unauthorized-domain": isArabic
+      ? "الدخول بجوجل مش متاح دلوقتي، سجل دخول بالإيميل والباسورد أو كلمنا واتساب وهنساعدك. (للإدارة: ضيف دومين الموقع في Firebase ← Authentication ← Settings ← Authorized domains)"
+      : "Google sign-in is unavailable right now. Use email and password, or contact us on WhatsApp.",
   };
   return messages[code] || error?.message || (isArabic ? "حصلت مشكلة، جرّب تاني." : "Something went wrong.");
 }

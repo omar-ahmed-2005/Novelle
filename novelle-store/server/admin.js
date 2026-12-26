@@ -2,6 +2,7 @@ const express = require("express");
 const { db, auth } = require("./firebaseAdmin");
 const verifyAdmin = require("./middleware/adminAuth");
 const { applyStockDelta } = require("./sizes");
+const { smtpConfigured, sendMail } = require("./mailer");
 
 const router = express.Router();
 
@@ -469,7 +470,7 @@ router.delete("/admins/:uid", verifyAdmin, async (req, res) => {
 });
 
 // إرسال إيميل عرض لكل الحسابات + مشتركين النشرة.
-// محتاج متغيرات SMTP على Render: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
+// الإرسال عبر Brevo (BREVO_API_KEY) أو SMTP احتياطيًا — شوف server/mailer.js
 router.post("/send-offer", verifyAdmin, async (req, res) => {
   try {
     const subject = typeof req.body?.subject === "string" ? req.body.subject.trim().slice(0, 150) : "";
@@ -477,12 +478,11 @@ router.post("/send-offer", verifyAdmin, async (req, res) => {
     if (!subject || !message) {
       return res.status(400).json({ success: false, message: "اكتب عنوان ونص العرض." });
     }
-    const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
-    if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
+    if (!smtpConfigured()) {
       return res.status(503).json({
         success: false,
         code: "SMTP_NOT_CONFIGURED",
-        message: "إرسال الإيميلات لسه مش متفعل: ضيف متغيرات SMTP_HOST وSMTP_USER وSMTP_PASS على Render الأول.",
+        message: "إرسال الإيميلات لسه مش متفعل: ضيف BREVO_API_KEY على Render الأول.",
       });
     }
     const [usersSnap, subsSnap] = await Promise.all([
@@ -500,20 +500,11 @@ router.post("/send-offer", verifyAdmin, async (req, res) => {
     if (emails.size === 0) {
       return res.status(400).json({ success: false, message: "مفيش إيميلات مسجلة لسه." });
     }
-    const nodemailer = require("nodemailer");
-    const transporter = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: Number(SMTP_PORT || 587),
-      secure: Number(SMTP_PORT || 587) === 465,
-      auth: { user: SMTP_USER, pass: SMTP_PASS },
-    });
-    const from = SMTP_FROM || SMTP_USER;
     let sent = 0;
     const failed = [];
     for (const email of emails) {
       try {
-        await transporter.sendMail({
-          from: `NOVELLE <${from}>`,
+        await sendMail({
           to: email,
           subject,
           text: message,
